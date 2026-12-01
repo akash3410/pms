@@ -3,6 +3,7 @@ import mimetypes
 import os
 
 from django.http import FileResponse, Http404
+from django.utils.text import get_valid_filename
 from drf_spectacular.utils import OpenApiTypes, extend_schema
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
@@ -159,13 +160,19 @@ class OrderViewSet(viewsets.ModelViewSet):
     # Secure media delivery — authenticated + object-scoped (Batch 1)
     # ------------------------------------------------------------------ #
     @staticmethod
-    def _serve_order_image(field_file, request):
+    def _serve_order_image(field_file, request, *, order, kind):
         """Stream an order image from storage to an authorized requester.
 
         The file is read via the configured storage backend (never by building a
         filesystem path from client input), so path traversal is impossible and
         filesystem paths are never exposed. Access is already scoped by
         ``get_object()`` (admin or currently-assigned employee only).
+
+        Renders inline by default (the UI draws it from an object URL).
+        ``?download=1`` instead answers with an attachment and a readable
+        filename, because a downloaded blob carries the opaque storage name
+        (``order_card_<uuid>.png``) and no context about which order it belongs
+        to.
         """
         if not field_file:
             raise Http404("Image not found.")
@@ -174,10 +181,28 @@ class OrderViewSet(viewsets.ModelViewSet):
         except (FileNotFoundError, OSError):
             raise Http404("Image file is missing.") from None
 
-        filename = os.path.basename(field_file.name)
-        content_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
-        response = FileResponse(field_file, content_type=content_type)
-        response["Content-Disposition"] = f'inline; filename="{filename}"'
+        stored_name = os.path.basename(field_file.name)
+        content_type = mimetypes.guess_type(stored_name)[0] or "application/octet-stream"
+        as_download = request.query_params.get("download", "").lower() in {
+            "1",
+            "true",
+            "yes",
+        }
+
+        if as_download:
+            extension = mimetypes.guess_extension(content_type) or os.path.splitext(
+                stored_name
+            )[1]
+            stem = get_valid_filename(f"{order.order_number}-{kind}")
+            response = FileResponse(
+                field_file,
+                content_type=content_type,
+                as_attachment=True,
+                filename=f"{stem}{extension}",
+            )
+        else:
+            response = FileResponse(field_file, content_type=content_type)
+            response["Content-Disposition"] = f'inline; filename="{stored_name}"'
         # Authenticated, order-scoped resource: never cache on shared caches.
         response["Cache-Control"] = "private, no-store"
         return response
@@ -186,13 +211,17 @@ class OrderViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["get"], url_path="original-image")
     def original_image(self, request, pk=None):
         order = self.get_object()
-        return self._serve_order_image(order.original_image, request)
+        return self._serve_order_image(
+            order.original_image, request, order=order, kind="original"
+        )
 
     @extend_schema(responses={(200, "image/*"): OpenApiTypes.BINARY})
     @action(detail=True, methods=["get"], url_path="generated-image")
     def generated_image(self, request, pk=None):
         order = self.get_object()
-        return self._serve_order_image(order.generated_image, request)
+        return self._serve_order_image(
+            order.generated_image, request, order=order, kind="generated"
+        )
 
     # ------------------------------------------------------------------ #
     # Production (status / history / notes) — Phase 5

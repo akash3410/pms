@@ -166,26 +166,86 @@ export async function del<T = void>(
 }
 
 /**
+ * Resolve a media link to a request target.
+ *
+ * Serializers return either an absolute URL or a versioned path such as
+ * `/api/v1/orders/{id}/original-image/`. Absolute paths already contain the
+ * base prefix, so the shared `baseURL` must not be prepended again.
+ */
+function mediaTarget(url: string): { url: string; baseURL?: string } {
+  return url.startsWith("/") ? { url, baseURL: "" } : { url }
+}
+
+/**
  * Fetch an authenticated binary resource as an object URL.
  *
  * Order images are served by permission-checked endpoints, not public media
  * paths, so `<img src>` cannot be used directly. Callers must revoke the URL.
  */
 export async function getObjectUrl(url: string): Promise<string> {
-  // Serializers return either an absolute URL or a versioned path such as
-  // `/api/v1/orders/{id}/original-image/`. Absolute paths already contain the
-  // base prefix, so the shared `baseURL` must not be prepended again.
-  const target = /^https?:\/\//i.test(url)
-    ? { url }
-    : url.startsWith("/")
-      ? { url, baseURL: "" }
-      : { url }
-
+  const target = mediaTarget(url)
   const response = await http.get<Blob>(target.url, {
     ...target,
     responseType: "blob",
   })
   return URL.createObjectURL(response.data)
+}
+
+/** Extensions for the image types the API can serve. */
+const BLOB_EXTENSIONS: Record<string, string> = {
+  "image/png": ".png",
+  "image/jpeg": ".jpg",
+  "image/webp": ".webp",
+}
+
+/** Read the server-provided filename (RFC 6266) when CORS exposes the header. */
+function filenameFromDisposition(header: string | undefined): string | null {
+  if (!header) return null
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(header)
+  if (encoded?.[1]) {
+    try {
+      return decodeURIComponent(encoded[1].trim())
+    } catch {
+      // Malformed encoding: fall back to the plain parameter below.
+    }
+  }
+  const plain = /filename="?([^";]+)"?/i.exec(header)
+  return plain?.[1] ? plain[1].trim() : null
+}
+
+/**
+ * Download an authenticated binary resource.
+ *
+ * The image is fetched with the bearer token (a plain link cannot send it) and
+ * saved through a temporary anchor, so the browser writes a real file instead of
+ * a tokenless URL. `baseName` is the fallback name, used when the response's
+ * `Content-Disposition` is not readable across origins.
+ */
+export async function downloadMedia(
+  url: string,
+  baseName: string,
+): Promise<void> {
+  const target = mediaTarget(url)
+  const response = await http.get<Blob>(target.url, {
+    ...target,
+    responseType: "blob",
+  })
+  const blob = response.data
+  const contentType = blob.type.split(";")[0]?.trim().toLowerCase() ?? ""
+  const filename =
+    filenameFromDisposition(response.headers["content-disposition"]) ??
+    `${baseName}${BLOB_EXTENSIONS[contentType] ?? ""}`
+
+  const objectUrl = URL.createObjectURL(blob)
+  const anchor = document.createElement("a")
+  anchor.href = objectUrl
+  anchor.download = filename
+  anchor.rel = "noopener"
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  // Give the browser time to start writing before releasing the blob.
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 30_000)
 }
 
 /** Drop empty values so the API does not receive `?status=` filters. */

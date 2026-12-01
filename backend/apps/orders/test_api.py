@@ -305,6 +305,28 @@ class TestOrderImageAccess:
         resp = APIClient().get(f"/api/v1/orders/{order_id}/original-image/")
         assert resp.status_code == 401
 
+    def test_generated_image_downloads_with_readable_filename(self, admin_user, cutting_user, operator_user):
+        order_id = self._new_order(
+            admin_user, cutting_user, operator_user, number="ORD-DL-GEN"
+        )
+        resp = auth_client(admin_user).get(
+            f"/api/v1/orders/{order_id}/generated-image/?download=1"
+        )
+        assert resp.status_code == 200
+        disposition = resp["Content-Disposition"]
+        assert disposition.startswith("attachment;")
+        assert "ORD-DL-GEN-generated.png" in disposition
+
+    def test_image_is_inline_by_default(self, admin_user, cutting_user, operator_user):
+        order_id = self._new_order(
+            admin_user, cutting_user, operator_user, number="ORD-DL-INLINE"
+        )
+        resp = auth_client(admin_user).get(
+            f"/api/v1/orders/{order_id}/generated-image/"
+        )
+        assert resp.status_code == 200
+        assert resp["Content-Disposition"].startswith("inline;")
+
     def test_missing_generated_image_returns_404(self, admin_user, cutting_user, operator_user, sample_image):
         order = Order.objects.create(
             order_number="ORD-NOGEN",

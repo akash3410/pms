@@ -93,6 +93,11 @@ reassigns silently. Non-role fields (`full_name`, `employee_code`, `email`,
 | GET | `/api/v1/orders/{id}/original-image/` | ADMIN or assignee | stream original image bytes |
 | GET | `/api/v1/orders/{id}/generated-image/` | ADMIN or assignee | stream generated card image bytes |
 
+Both image endpoints accept `?download=1`, which answers with
+`Content-Disposition: attachment` and a readable filename
+(`<order_number>-generated.png` / `<order_number>-original.<ext>`). Without it
+the image streams inline, which is what the in-app preview uses.
+
 ### Assignment
 | Method | URL | Role | Notes |
 |--------|-----|------|-------|
