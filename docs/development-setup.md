@@ -33,20 +33,34 @@ roles without root. A private, user-space cluster avoids that entirely.
 
 ### Using the cluster already in this repository
 `backend/pgdata` is a prepared cluster (port `55432`, `trust` auth on
-localhost, data dir owned by the current user). It is **not** a system service,
-so it stops on reboot, logout, or after an explicit `pg_ctl stop`. While it is
-down, `runserver` fails with:
+localhost, data dir owned by the current user). While it is down, `runserver`
+fails with:
 
 ```
 connection to server at "127.0.0.1", port 55432 failed: Connection refused
 ```
 
-Start it with the helper (it finds `pg_ctl` and reads the port from `.env`):
+Install it **once** as a systemd user service so it starts at boot, survives
+logout, and restarts if it crashes:
 
 ```bash
 cd backend
-./scripts/db.sh start      # or: stop | restart | status | logs
+./scripts/db-service.sh install    # or: uninstall | status
 python manage.py runserver
+```
+
+`install` writes `~/.config/systemd/user/pms-postgres.service`, runs
+`loginctl enable-linger` for the current account, and starts the cluster. After
+that the database comes back by itself on every login and reboot; no manual
+`pg_ctl`/`db.sh` step is needed.
+
+Day-to-day control goes through systemd (the helpers delegate to it once the
+unit exists):
+
+```bash
+./scripts/db.sh status                 # or: start | stop | restart | logs
+systemctl --user restart pms-postgres
+journalctl --user -u pms-postgres -n 50
 ```
 
 > `sudo systemctl start postgresql` starts the **system** cluster on port

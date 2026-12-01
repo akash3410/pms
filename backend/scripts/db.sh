@@ -41,7 +41,18 @@ PG_ISREADY="$PGBIN/pg_isready"
 
 is_running() { "$PG_CTL" -D "$PGDATA_DIR" status >/dev/null 2>&1; }
 
+# Once db-service.sh has installed the systemd user unit, that unit owns the
+# cluster; driving it with pg_ctl directly would fight systemd. Delegate.
+UNIT_NAME="pms-postgres.service"
+UNIT_PATH="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$UNIT_NAME"
+managed_by_systemd() { [[ -f "$UNIT_PATH" ]]; }
+
 start() {
+    if managed_by_systemd; then
+        systemctl --user start "$UNIT_NAME"
+        "$PG_ISREADY" -h 127.0.0.1 -p "$PORT"
+        return
+    fi
     if is_running; then
         echo "PostgreSQL already running (port $PORT, data: $PGDATA_DIR)"
         return
@@ -57,6 +68,11 @@ start() {
 }
 
 stop() {
+    if managed_by_systemd; then
+        systemctl --user stop "$UNIT_NAME"
+        echo "PostgreSQL stopped (systemd will not restart it until started again)."
+        return
+    fi
     if ! is_running; then
         echo "PostgreSQL is not running."
         return
@@ -65,6 +81,11 @@ stop() {
 }
 
 status() {
+    if managed_by_systemd; then
+        systemctl --user --no-pager status "$UNIT_NAME" || true
+        "$PG_ISREADY" -h 127.0.0.1 -p "$PORT"
+        return
+    fi
     if is_running; then
         echo "PostgreSQL running (port $PORT, data: $PGDATA_DIR)"
         "$PG_ISREADY" -h 127.0.0.1 -p "$PORT"
