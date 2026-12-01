@@ -142,8 +142,7 @@ export function EmployeesListPage() {
                   <TableRow>
                     <TableHead>Employee</TableHead>
                     <TableHead>Username</TableHead>
-                    <TableHead>Role</TableHead>
-                    <TableHead>RBAC roles</TableHead>
+                    <TableHead>Roles</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Joined</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
@@ -166,7 +165,6 @@ export function EmployeesListPage() {
                       <TableCell className="text-sm text-muted-foreground">
                         {employee.username}
                       </TableCell>
-                      <TableCell className="text-sm">{employee.role_display}</TableCell>
                       <TableCell>
                         <div className="flex flex-wrap gap-1">
                           {employee.roles.length === 0 ? (
@@ -238,10 +236,9 @@ export function EmployeesListPage() {
                     </Badge>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    {employee.role_display}
                     {employee.roles.length > 0
-                      ? ` · ${employee.roles.join(", ")}`
-                      : " · no RBAC roles"}
+                      ? employee.roles.join(", ")
+                      : "No roles"}
                   </p>
                   <div className="flex gap-1">
                     {canEdit ? (

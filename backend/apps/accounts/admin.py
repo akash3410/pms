@@ -1,10 +1,10 @@
 """Django Admin registration for accounts — hardened against API bypass.
 
-Phase 1 finding H-03/H-04: the admin site previously allowed editing ``role``,
-``is_superuser``, ``is_staff``, groups and permissions, and deleting accounts,
-with no guards and no audit. All authorization-relevant fields are now
+Phase 1 finding H-03/H-04: the admin site previously allowed editing authorization
+state with no guards and no audit. All authorization-relevant fields are now
 read-only, account creation/deletion is disabled, and the guard rails live in
-the API (which is audited and transaction-guarded). Superusers are created with
+the API (which is audited and transaction-guarded). Business roles are managed
+exclusively through Dynamic RBAC in the API. Superusers are created with
 ``manage.py createsuperuser`` (now working — finding M-02).
 """
 from django.contrib import admin
@@ -21,12 +21,11 @@ class UserAdmin(BaseUserAdmin):
         "full_name",
         "username",
         "email",
-        "role",
         "is_active",
         "is_staff",
         "is_superuser",
     )
-    list_filter = ("role", "is_active", "is_staff", "is_superuser", "email_verified_at")
+    list_filter = ("is_active", "is_staff", "is_superuser", "email_verified_at")
     search_fields = ("employee_code", "full_name", "username", "email")
     ordering = ("employee_code",)
     fieldsets = (
@@ -38,7 +37,7 @@ class UserAdmin(BaseUserAdmin):
         (
             _("Read-only security state"),
             {
-                "fields": ("role", "is_active", "is_staff", "is_superuser"),
+                "fields": ("is_active", "is_staff", "is_superuser"),
                 "description": (
                     "Managed through the API only, where changes are permission-"
                     "checked, audited, and guarded against administrative lockout."
@@ -53,7 +52,6 @@ class UserAdmin(BaseUserAdmin):
         "updated_at",
         "date_joined",
         "last_login",
-        "role",
         "is_active",
         "is_staff",
         "is_superuser",

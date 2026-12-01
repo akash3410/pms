@@ -9,27 +9,24 @@ import uuid
 from django.core.files.base import ContentFile
 from django.db import transaction
 
-from apps.accounts.models import Role, User
+from apps.accounts.models import User
+from apps.rbac.models import DepartmentMembership
 from common.enums import Department
 from common.exceptions import BusinessRuleError
 
 from .images import generate_order_card_image
 from .models import AssignmentHistory, Order
 
-_ROLE_FOR_DEPARTMENT = {
-    Department.CUTTING: Role.CUTTING_MAN,
-    Department.OPERATOR: Role.OPERATOR,
-}
-
 
 def resolve_assignee(user_id, department: str) -> User:
     """Resolve and validate an employee for a department assignment.
 
-    Raises ``BusinessRuleError`` if the user is missing, has the wrong role, or
-    is inactive. This is the single source of truth for assignment validation.
+    Department eligibility is data-driven: the employee must have an active
+    membership in an active department. Raises ``BusinessRuleError`` if the user
+    is missing, is inactive, or does not belong to the department. This is the
+    single source of truth for assignment validation.
     """
-    expected_role = _ROLE_FOR_DEPARTMENT.get(department)
-    if expected_role is None:
+    if department not in Department.values:
         raise BusinessRuleError({"department": "Unknown department."})
 
     try:
@@ -37,17 +34,22 @@ def resolve_assignee(user_id, department: str) -> User:
     except (User.DoesNotExist, ValueError, TypeError):
         raise BusinessRuleError({"employee": "Selected employee does not exist."}) from None
 
-    if user.role != expected_role:
+    if not user.is_active:
+        raise BusinessRuleError({"employee": "Cannot assign an inactive employee."})
+    if not DepartmentMembership.objects.filter(
+        user=user,
+        department__code=department,
+        department__is_active=True,
+        ended_at__isnull=True,
+    ).exists():
         raise BusinessRuleError(
             {
                 "employee": (
-                    f"Employee must have the {expected_role.replace('_', ' ').title()} "
-                    f"role to be assigned to {department.title()}."
+                    f"Employee must belong to the {department.title()} department "
+                    "to be assigned to it."
                 )
             }
         )
-    if not user.is_active:
-        raise BusinessRuleError({"employee": "Cannot assign an inactive employee."})
     return user
 
 

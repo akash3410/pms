@@ -144,7 +144,10 @@ function EmployeeSection() {
               <TableCell>
                 <p className="font-medium">{row.employee.full_name}</p>
                 <p className="text-xs text-muted-foreground">
-                  {row.employee.employee_code} · {humanize(row.employee.role)}
+                  {row.employee.employee_code} ·{" "}
+                  {row.employee.roles.length > 0
+                    ? row.employee.roles.join(", ")
+                    : "no roles"}
                   {!row.employee.is_active ? " · inactive" : ""}
                 </p>
               </TableCell>

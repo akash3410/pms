@@ -9,7 +9,6 @@ row lock serialises concurrent updates to the same order.
 from django.db import transaction
 from django.utils import timezone
 
-from apps.accounts.models import Role  # noqa: F401  (legacy enum, still exposed)
 from apps.orders.models import Order
 from apps.rbac.access import EffectiveAccess
 from apps.rbac.constants import ALL, DEPARTMENT

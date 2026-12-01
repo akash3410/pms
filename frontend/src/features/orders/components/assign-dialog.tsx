@@ -21,7 +21,8 @@ import type { DepartmentCode } from "@/lib/api/types"
 /**
  * Assign or reassign one department on an order.
  *
- * The backend validates the employee's role/active state again and appends an
+ * The backend validates the employee's department membership and active state
+ * again and appends an
  * immutable history row; reassignment keeps the department's current status and
  * never moves completion credit.
  */
@@ -125,7 +126,7 @@ export function AssignDialog({
             </p>
           ) : (
             <p className="text-xs text-muted-foreground">
-              Only active employees holding the matching production role are listed.
+              Only active employees who belong to this department are listed.
             </p>
           )}
         </div>

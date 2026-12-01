@@ -5,6 +5,7 @@ from rest_framework import serializers
 from rest_framework.reverse import reverse
 
 from apps.accounts.models import User
+from apps.accounts.role_compat import active_role_codes, legacy_role_code
 from common.enums import Department
 from common.utils.file_validation import validate_image_file
 
@@ -44,11 +45,25 @@ def _validate_order_number_format(value: str) -> str:
 
 
 class UserRefSerializer(serializers.ModelSerializer):
-    """Compact user reference embedded in order payloads."""
+    """Compact user reference embedded in order payloads.
+
+    ``role`` is the deprecated, read-only value derived from active system role
+    assignments (``null`` when it cannot be represented safely); ``roles`` lists
+    every active role code.
+    """
+
+    role = serializers.SerializerMethodField()
+    roles = serializers.SerializerMethodField()
 
     class Meta:
         model = User
-        fields = ["id", "full_name", "employee_code", "role"]
+        fields = ["id", "full_name", "employee_code", "role", "roles"]
+
+    def get_role(self, obj) -> str | None:
+        return legacy_role_code(obj)
+
+    def get_roles(self, obj) -> list[str]:
+        return sorted(active_role_codes(obj))
 
 
 class OrderSerializer(serializers.ModelSerializer):

@@ -1,6 +1,7 @@
 """Serializers for accounts, authentication, invitations and system settings."""
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
 from rest_framework import serializers
 from rest_framework_simplejwt.tokens import RefreshToken
 
@@ -8,19 +9,31 @@ from apps.accounts import auth as auth_services
 from apps.accounts.models import (
     EmailConfiguration,
     Invitation,
-    Role,
     User,
     UserManager,  # noqa: F401  (kept importable for backwards compatibility)
 )
-from apps.rbac.models import UserRole
-from common.enums import OverallStatus
+from apps.accounts.role_compat import (
+    active_department_codes,
+    active_role_codes,
+    legacy_role_code,
+    legacy_role_name,
+)
+from apps.rbac.constants import SYSTEM_ROLE_CODES
 
 
 class UserSerializer(serializers.ModelSerializer):
-    """Read representation of a user/employee."""
+    """Read representation of a user/employee.
 
-    role_display = serializers.CharField(source="get_role_display", read_only=True)
+    ``role``/``role_display`` are deprecated, read-only compatibility values
+    derived from live Dynamic Role assignments. They are never stored and never
+    used for authorization. A user with no system role, several system roles, or
+    only custom roles gets ``null`` (the documented representation).
+    """
+
+    role = serializers.SerializerMethodField()
+    role_display = serializers.SerializerMethodField()
     roles = serializers.SerializerMethodField()
+    departments = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -32,6 +45,7 @@ class UserSerializer(serializers.ModelSerializer):
             "role",
             "role_display",
             "roles",
+            "departments",
             "email",
             "email_verified_at",
             "is_active",
@@ -39,11 +53,17 @@ class UserSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = fields
 
+    def get_role(self, obj) -> str | None:
+        return legacy_role_code(obj)
+
+    def get_role_display(self, obj) -> str | None:
+        return legacy_role_name(obj)
+
     def get_roles(self, obj) -> list[str]:
-        return sorted(
-            UserRole.objects.filter(user=obj, revoked_at__isnull=True)
-            .values_list("role__code", flat=True)
-        )
+        return sorted(active_role_codes(obj))
+
+    def get_departments(self, obj) -> list[str]:
+        return sorted(active_department_codes(obj))
 
 
 class EmployeeCreateSerializer(serializers.Serializer):
@@ -53,8 +73,21 @@ class EmployeeCreateSerializer(serializers.Serializer):
     password = serializers.CharField(write_only=True, min_length=8)
     full_name = serializers.CharField(max_length=150)
     employee_code = serializers.CharField(max_length=40)
+    roles = serializers.ListField(
+        child=serializers.UUIDField(),
+        required=False,
+        default=list,
+        help_text="Active Dynamic Role ids to assign. Supports multiple roles.",
+    )
     role = serializers.ChoiceField(
-        choices=Role.choices, required=False, default=Role.OPERATOR
+        choices=[(code, code) for code in SYSTEM_ROLE_CODES],
+        required=False,
+        allow_null=True,
+        write_only=True,
+        help_text=(
+            "Deprecated single-role adapter for old clients. Resolved to the "
+            "matching Dynamic Role; ignored when `roles` is provided."
+        ),
     )
     email = serializers.EmailField(required=False, allow_blank=True, default="")
     is_active = serializers.BooleanField(required=False, default=True)
@@ -78,15 +111,30 @@ class EmployeeCreateSerializer(serializers.Serializer):
 
 
 class EmployeeUpdateSerializer(serializers.ModelSerializer):
-    """Admin-only partial update of an employee (never the password)."""
+    """Admin-only partial update of an employee (never the password).
+
+    ``roles`` is optional: when present it replaces the active Dynamic Role
+    assignments (revocations preserve history). Omitting it leaves the role
+    assignments untouched.
+    """
+
+    roles = serializers.ListField(
+        child=serializers.UUIDField(),
+        required=False,
+        write_only=True,
+        help_text="Active Dynamic Role ids; when provided, replaces active roles.",
+    )
 
     class Meta:
         model = User
         # ``is_active`` is deliberately excluded: deactivation/reactivation must go
         # through the guarded, audited actions (role revocation, last-superuser and
         # self-lockout checks), never a plain field write.
-        fields = ["full_name", "employee_code", "role", "email"]
-        extra_kwargs = {field: {"required": False} for field in fields}
+        fields = ["full_name", "employee_code", "email", "roles"]
+        extra_kwargs = {
+            field: {"required": False}
+            for field in ["full_name", "employee_code", "email"]
+        }
 
     def validate_employee_code(self, value: str) -> str:
         value = value.strip().upper()
@@ -106,13 +154,17 @@ class EmployeeUpdateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("A user with this email already exists.")
         return value
 
+    @transaction.atomic
     def update(self, instance, validated_data):
+        roles = validated_data.pop("roles", None)
         email_changed = (
             "email" in validated_data
             and (validated_data["email"] or "").strip().lower()
             != (instance.email or "").strip().lower()
         )
         instance = super().update(instance, validated_data)
+        if roles is not None:
+            self._replace_roles(instance, roles)
         if email_changed and instance.email:
             instance.email_verified_at = None
             instance.requires_email_verification = True
@@ -125,64 +177,63 @@ class EmployeeUpdateSerializer(serializers.ModelSerializer):
             )
         return instance
 
-    def validate(self, attrs):
-        attrs = super().validate(attrs)
-        if self.instance and "role" in attrs and attrs["role"] != self.instance.role:
-            # The legacy role is bridged into a system role, so changing it is a
-            # role assignment in disguise and needs user-management authority.
-            request = self.context.get("request")
-            if request is not None:
-                from apps.rbac.access import get_access
+    def _replace_roles(self, instance, role_ids) -> None:
+        from apps.rbac.access import get_access
+        from apps.rbac.models import Role, UserRole
 
-                if not get_access(request).has_scope("users.manage_users", "ALL"):
-                    raise serializers.ValidationError(
-                        {
-                            "role": (
-                                "Changing an employee's role requires user-management "
-                                "permission."
-                            )
-                        }
-                    )
-            # A role change must not invalidate the employee's current (active)
-            # department assignments. Reassigning their orders is an explicit Admin
-            # action; we never silently reassign or delete history.
-            self._validate_role_compatible_with_assignments(attrs["role"])
-        return attrs
+        request = self.context.get("request")
+        actor = getattr(request, "user", None)
+        if request is not None:
+            access = get_access(request)
+            if not (
+                access.has_permission("users.manage_users")
+                and access.has_scope("users.manage_users", "ALL")
+            ):
+                raise serializers.ValidationError(
+                    {
+                        "roles": (
+                            "Changing an employee's role assignments requires "
+                            "user-management permission."
+                        )
+                    }
+                )
 
-    def _validate_role_compatible_with_assignments(self, new_role: str) -> None:
-        user = self.instance
-        active_cutting = user.cutting_orders.exclude(
-            overall_status=OverallStatus.COMPLETED
-        ).exists()
-        active_operator = user.operator_orders.exclude(
-            overall_status=OverallStatus.COMPLETED
-        ).exists()
-
-        if active_cutting and new_role != Role.CUTTING_MAN:
+        wanted = {str(value) for value in role_ids}
+        roles = {str(role.pk): role for role in Role.objects.filter(pk__in=wanted)}
+        missing = sorted(wanted - set(roles))
+        if missing:
             raise serializers.ValidationError(
-                {
-                    "role": (
-                        "This employee has active Cutting assignments and cannot "
-                        "be changed to this role. Reassign their orders first."
-                    )
-                }
+                {"roles": "One or more selected roles do not exist."}
             )
-        if active_operator and new_role != Role.OPERATOR:
+        inactive = sorted(role.code for role in roles.values() if not role.is_active)
+        if inactive:
             raise serializers.ValidationError(
-                {
-                    "role": (
-                        "This employee has active Operator assignments and cannot "
-                        "be changed to this role. Reassign their orders first."
-                    )
-                }
+                {"roles": f"Inactive roles cannot be assigned: {', '.join(inactive)}."}
             )
+
+        from apps.rbac import services as rbac_services
+
+        current = list(
+            UserRole.objects.filter(user=instance, revoked_at__isnull=True).select_related(
+                "role"
+            )
+        )
+        for assignment in current:
+            if str(assignment.role_id) not in wanted:
+                rbac_services.revoke_role(actor, assignment, request=request)
+        assigned = {str(assignment.role_id) for assignment in current}
+        for role_id, role in roles.items():
+            if role_id not in assigned:
+                rbac_services.assign_role(actor, instance, role, request=request)
 
 
 class ProfileSerializer(serializers.ModelSerializer):
     """Self-service profile read/update for the authenticated user."""
 
-    role_display = serializers.CharField(source="get_role_display", read_only=True)
+    role = serializers.SerializerMethodField()
+    role_display = serializers.SerializerMethodField()
     roles = serializers.SerializerMethodField()
+    departments = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -194,6 +245,7 @@ class ProfileSerializer(serializers.ModelSerializer):
             "role",
             "role_display",
             "roles",
+            "departments",
             "email",
             "email_verified_at",
             "is_active",
@@ -206,14 +258,24 @@ class ProfileSerializer(serializers.ModelSerializer):
             "role",
             "role_display",
             "roles",
+            "departments",
             "email",
             "email_verified_at",
             "is_active",
             "date_joined",
         ]
 
+    def get_role(self, obj) -> str | None:
+        return legacy_role_code(obj)
+
+    def get_role_display(self, obj) -> str | None:
+        return legacy_role_name(obj)
+
     def get_roles(self, obj) -> list[str]:
-        return UserSerializer().get_roles(obj)
+        return sorted(active_role_codes(obj))
+
+    def get_departments(self, obj) -> list[str]:
+        return sorted(active_department_codes(obj))
 
 
 class TokenPairSerializer(serializers.Serializer):

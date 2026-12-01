@@ -6,9 +6,15 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from PIL import Image
 from rest_framework.test import APIClient
 
-from apps.accounts.models import Role, User
+from apps.accounts.models import User
+from apps.rbac.models import DepartmentMembership, Role, UserRole
 
 pytestmark = pytest.mark.django_db
+
+
+def role_id(code: str) -> str:
+    """Primary key of a seeded Dynamic Role."""
+    return str(Role.objects.get(code=code).pk)
 
 
 def auth_client(user: User) -> APIClient:
@@ -48,7 +54,7 @@ class TestLogin:
         )
         assert resp.status_code == 200
         assert "access" in resp.data and "refresh" in resp.data
-        assert resp.data["user"]["role"] == Role.ADMIN
+        assert resp.data["user"]["role"] == "ADMIN"
 
     def test_invalid_login(self, admin_user):
         client = APIClient()
@@ -123,11 +129,14 @@ class TestMe:
 
     def test_me_cannot_change_role(self, cutting_user):
         resp = auth_client(cutting_user).patch(
-            "/api/v1/auth/me/", {"role": Role.ADMIN}, format="json"
+            "/api/v1/auth/me/", {"role": "ADMIN", "roles": [role_id("ADMIN")]},
+            format="json",
         )
         assert resp.status_code == 200
-        cutting_user.refresh_from_db()
-        assert cutting_user.role == Role.CUTTING_MAN
+        assert resp.data["role"] == "CUTTING_MAN"
+        assert not UserRole.objects.filter(
+            user=cutting_user, role__code="ADMIN", revoked_at__isnull=True
+        ).exists()
 
 
 class TestEmployeeManagementRBAC:
@@ -148,12 +157,16 @@ class TestEmployeeManagementRBAC:
                 "password": "Str0ng-Prov1sion!",
                 "full_name": "New Operator",
                 "employee_code": "OPR-100",
-                "role": Role.OPERATOR,
+                "role": "OPERATOR",
             },
             format="json",
         )
         assert resp.status_code == 201
-        assert User.objects.filter(employee_code="OPR-100").exists()
+        created = User.objects.get(employee_code="OPR-100")
+        assert UserRole.objects.filter(
+            user=created, role__code="OPERATOR", revoked_at__isnull=True
+        ).exists()
+        assert resp.data["role"] == "OPERATOR"
 
     def test_employee_cannot_create_employee(self, cutting_user):
         resp = auth_client(cutting_user).post(
@@ -179,7 +192,7 @@ class TestEmployeeManagementRBAC:
                 "password": "Str0ng-Prov1sion!",
                 "full_name": "Dup",
                 "employee_code": "OPR-001",
-                "role": Role.OPERATOR,
+                "roles": [role_id("OPERATOR")],
             },
             format="json",
         )
@@ -192,7 +205,7 @@ class TestEmployeeMethodRestrictions:
     def test_employee_put_returns_405(self, admin_user, operator_user):
         resp = auth_client(admin_user).put(
             f"/api/v1/employees/{operator_user.pk}/",
-            {"full_name": "X", "employee_code": "OPR-001", "role": "OPERATOR"},
+            {"full_name": "X", "employee_code": "OPR-001"},
             format="json",
         )
         assert resp.status_code == 405
@@ -221,7 +234,7 @@ class TestEmployeeMethodRestrictions:
                 "password": "Str0ng-Prov1sion!",
                 "full_name": "Still Works",
                 "employee_code": "OPR-777",
-                "role": Role.OPERATOR,
+                "roles": [role_id("OPERATOR")],
             },
             format="json",
         )
@@ -260,35 +273,60 @@ class TestEmployeePermissions:
         assert resp.status_code == 200
 
 
-class TestEmployeeRoleChange:
-    """POMS-AUDIT-016: role changes must not invalidate active assignments."""
+class TestEmployeeRoleAssignment:
+    """Dynamic RBAC is the only business role assignment mechanism."""
 
-    def test_cannot_change_role_with_active_cutting_assignment(
-        self, admin_user, cutting_user, operator_user
-    ):
-        _make_order(admin_user, cutting_user, operator_user, "ORD-ROLE1")
+    def test_can_assign_multiple_roles(self, admin_user, cutting_user):
         resp = auth_client(admin_user).patch(
             f"/api/v1/employees/{cutting_user.pk}/",
-            {"role": Role.OPERATOR},
+            {"roles": [role_id("CUTTING_MAN"), role_id("ADMIN")]},
             format="json",
         )
-        assert resp.status_code == 400
-        assert "role" in resp.data.get("errors", {})
-        cutting_user.refresh_from_db()
-        assert cutting_user.role == Role.CUTTING_MAN
+        assert resp.status_code == 200, resp.data
+        codes = set(
+            UserRole.objects.filter(
+                user=cutting_user, revoked_at__isnull=True
+            ).values_list("role__code", flat=True)
+        )
+        assert codes == {"CUTTING_MAN", "ADMIN"}
+        assert resp.data["roles"] == ["ADMIN", "CUTTING_MAN"]
+        # Two system roles cannot be represented as one legacy value.
+        assert resp.data["role"] is None
 
-    def test_cannot_change_role_with_active_operator_assignment(
-        self, admin_user, cutting_user, operator_user
-    ):
-        _make_order(admin_user, cutting_user, operator_user, "ORD-ROLE2")
+    def test_replacement_revokes_and_preserves_history(self, admin_user, cutting_user):
         resp = auth_client(admin_user).patch(
-            f"/api/v1/employees/{operator_user.pk}/",
-            {"role": Role.CUTTING_MAN},
+            f"/api/v1/employees/{cutting_user.pk}/",
+            {"roles": [role_id("OPERATOR")]},
+            format="json",
+        )
+        assert resp.status_code == 200, resp.data
+        live = set(
+            UserRole.objects.filter(
+                user=cutting_user, revoked_at__isnull=True
+            ).values_list("role__code", flat=True)
+        )
+        assert live == {"OPERATOR"}
+        assert UserRole.objects.filter(
+            user=cutting_user, role__code="CUTTING_MAN", revoked_at__isnull=False
+        ).exists()
+        # Department membership follows the role; ended rows keep history.
+        assert DepartmentMembership.objects.filter(
+            user=cutting_user, department__code="CUTTING", ended_at__isnull=False
+        ).exists()
+        assert DepartmentMembership.objects.filter(
+            user=cutting_user, department__code="OPERATOR", ended_at__isnull=True
+        ).exists()
+
+    def test_unknown_role_rejected(self, admin_user, cutting_user):
+        import uuid
+
+        resp = auth_client(admin_user).patch(
+            f"/api/v1/employees/{cutting_user.pk}/",
+            {"roles": [str(uuid.uuid4())]},
             format="json",
         )
         assert resp.status_code == 400
-        operator_user.refresh_from_db()
-        assert operator_user.role == Role.OPERATOR
+        assert "roles" in resp.data["errors"]
 
     def test_non_role_update_allowed_with_active_assignment(
         self, admin_user, cutting_user, operator_user
@@ -303,15 +341,29 @@ class TestEmployeeRoleChange:
         cutting_user.refresh_from_db()
         assert cutting_user.full_name == "Renamed Cutter"
 
-    def test_role_change_allowed_without_assignments(self, admin_user, cutting_user):
-        resp = auth_client(admin_user).patch(
-            f"/api/v1/employees/{cutting_user.pk}/",
-            {"role": Role.OPERATOR},
+    def test_superuser_can_create_employee_with_business_role(self, admin_user):
+        admin_user.is_superuser = True
+        admin_user.save(update_fields=["is_superuser"])
+        resp = auth_client(admin_user).post(
+            "/api/v1/employees/",
+            {
+                "username": "newcutter",
+                "password": "Str0ng-Prov1sion!",
+                "full_name": "New Cutter",
+                "employee_code": "CUT-100",
+                "roles": [role_id("CUTTING_MAN")],
+            },
             format="json",
         )
-        assert resp.status_code == 200, resp.data
-        cutting_user.refresh_from_db()
-        assert cutting_user.role == Role.OPERATOR
+        assert resp.status_code == 201, resp.data
+        created = User.objects.get(employee_code="CUT-100")
+        assert UserRole.objects.filter(
+            user=created, role__code="CUTTING_MAN", revoked_at__isnull=True
+        ).exists()
+        assert DepartmentMembership.objects.filter(
+            user=created, department__code="CUTTING", ended_at__isnull=True
+        ).exists()
+        assert resp.data["role"] == "CUTTING_MAN"
 
 
 class TestEmployeeAPIContract:

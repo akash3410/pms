@@ -6,11 +6,13 @@ export interface AuthUser {
   username: string
   full_name: string
   employee_code: string
-  /** Legacy fixed role, retained by the backend for compatibility. */
-  role: string
-  role_display: string
-  /** Codes of the RBAC roles currently assigned (active assignments only). */
+  /** Deprecated, derived compatibility value; null when not representable. */
+  role: string | null
+  role_display: string | null
+  /** Codes of the Dynamic RBAC roles currently assigned. */
   roles: string[]
+  /** Codes of the active department memberships. */
+  departments: string[]
   email: string
   email_verified_at: string | null
   is_active: boolean

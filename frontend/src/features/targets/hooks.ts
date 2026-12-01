@@ -29,16 +29,14 @@ export function useTarget(id: string | undefined) {
   })
 }
 
-/** Employees who can hold a production target (active, production role). */
+/** Employees who can hold a production target (active, in a department). */
 export function useTargetEmployees() {
   return useQuery({
     queryKey: targetKeys.assignable,
     queryFn: () => employeesApi.list({ page_size: 200, ordering: "employee_code" }),
     select: (data): Employee[] =>
       data.results.filter(
-        (employee) =>
-          employee.is_active &&
-          (employee.role === "CUTTING_MAN" || employee.role === "OPERATOR"),
+        (employee) => employee.is_active && employee.departments.length > 0,
       ),
     staleTime: 60_000,
   })

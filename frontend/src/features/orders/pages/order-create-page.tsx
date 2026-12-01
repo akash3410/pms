@@ -186,7 +186,7 @@ export function OrderCreatePage() {
                     form.formState.errors.cutting_man?.message ??
                     fieldErrors.cutting_man?.join(" ")
                   }
-                  description="Only active employees with the Cutting Man role are eligible."
+                  description="Only active members of the Cutting department are eligible."
                 >
                   <Controller
                     control={form.control}
@@ -228,7 +228,7 @@ export function OrderCreatePage() {
                     form.formState.errors.operator?.message ??
                     fieldErrors.operator?.join(" ")
                   }
-                  description="Only active employees with the Operator role are eligible."
+                  description="Only active members of the Operator department are eligible."
                 >
                   <Controller
                     control={form.control}
@@ -268,11 +268,11 @@ export function OrderCreatePage() {
                   <AlertCircle />
                   <AlertDescription>
                     {cuttingEmpty && operatorEmpty
-                      ? "No eligible Cutting Man or Operator accounts exist yet."
+                      ? "No eligible Cutting or Operator department members exist yet."
                       : cuttingEmpty
-                        ? "No active employees hold the Cutting Man role."
-                        : "No active employees hold the Operator role."}{" "}
-                    Create the employee and assign the matching RBAC role first.
+                        ? "No active employees belong to the Cutting department."
+                        : "No active employees belong to the Operator department."}{" "}
+                    Assign the employee a system role and department membership first.
                   </AlertDescription>
                 </Alert>
               ) : null}

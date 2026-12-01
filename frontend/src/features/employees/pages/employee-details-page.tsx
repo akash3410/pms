@@ -21,7 +21,7 @@ import {
   EmployeeStatusDialog,
 } from "@/features/employees/components/employee-dialogs"
 import { employeesApi } from "@/features/employees/api"
-import { formatDate, formatDateTime, humanize } from "@/lib/format"
+import { formatDate, formatDateTime } from "@/lib/format"
 
 function Detail({ label, value }: { label: string; value: React.ReactNode }) {
   return (
@@ -73,7 +73,7 @@ export function EmployeeDetailsPage() {
     <div className="space-y-5">
       <PageHeader
         title={employee.full_name}
-        description={`${employee.employee_code} · ${employee.role_display}`}
+        description={`${employee.employee_code} · ${employee.roles.join(", ") || "No roles"}`}
         crumbs={[{ label: "Employees", to: "/employees" }, { label: employee.employee_code }]}
         actions={
           <>
@@ -116,7 +116,11 @@ export function EmployeeDetailsPage() {
         <Badge variant={employee.is_active ? "success" : "neutral"}>
           {employee.is_active ? "Active" : "Inactive"}
         </Badge>
-        <Badge variant="outline">{employee.role_display}</Badge>
+        {employee.departments.map((department) => (
+          <Badge key={department} variant="outline">
+            {department}
+          </Badge>
+        ))}
         {employee.email_verified_at ? (
           <Badge variant="success">Email verified</Badge>
         ) : (
@@ -152,8 +156,8 @@ export function EmployeeDetailsPage() {
           <CardHeader>
             <CardTitle>Access</CardTitle>
             <CardDescription>
-              RBAC roles drive authorization; the production role drives order
-              assignment eligibility.
+              Dynamic RBAC roles drive authorization; active department
+              memberships drive order assignment eligibility.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -175,8 +179,12 @@ export function EmployeeDetailsPage() {
             </div>
 
             <div>
-              <p className="text-xs text-muted-foreground">Production role</p>
-              <p className="text-sm font-medium">{humanize(employee.role)}</p>
+              <p className="text-xs text-muted-foreground">Departments</p>
+              <p className="text-sm font-medium">
+                {employee.departments.length > 0
+                  ? employee.departments.join(", ")
+                  : "No active department membership"}
+              </p>
             </div>
 
             {canManageAccess ? (

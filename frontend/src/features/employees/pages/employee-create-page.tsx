@@ -1,14 +1,14 @@
 import { zodResolver } from "@hookform/resolvers/zod"
 import { AlertCircle, Loader2 } from "lucide-react"
 import * as React from "react"
-import { Controller, useForm } from "react-hook-form"
+import { useForm } from "react-hook-form"
 import { Link, useNavigate } from "react-router-dom"
 import { toast } from "sonner"
 import { z } from "zod"
 
 import { PageHeader } from "@/components/layout/page-header"
 import { FormField, FormGrid } from "@/components/shared/form-field"
-import { Alert, AlertDescription } from "@/components/ui/misc"
+import { Alert, AlertDescription, Checkbox } from "@/components/ui/misc"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -18,11 +18,9 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { employeesApi } from "@/features/employees/api"
-import { LEGACY_ROLES } from "@/features/employees/types"
+import { useRoles } from "@/features/rbac/hooks"
 import { normalizeError } from "@/lib/api/errors"
-import type { LegacyRole } from "@/lib/api/types"
 
 const schema = z.object({
   username: z
@@ -37,10 +35,7 @@ const schema = z.object({
   password: z.string().min(8, "Use at least 8 characters."),
   full_name: z.string().trim().min(1, "Full name is required.").max(150),
   employee_code: z.string().trim().min(1, "Employee code is required.").max(40),
-  role: z.custom<LegacyRole>(
-    (value) => value === "ADMIN" || value === "CUTTING_MAN" || value === "OPERATOR",
-    { message: "Select a role." },
-  ),
+  role_ids: z.array(z.string()),
   email: z.union([z.literal(""), z.email("Enter a valid email address.")]),
 })
 
@@ -49,6 +44,7 @@ type FormValues = z.infer<typeof schema>
 export function EmployeeCreatePage() {
   const navigate = useNavigate()
   const [formError, setFormError] = React.useState<string | null>(null)
+  const roles = useRoles({ page_size: 200, is_active: true, ordering: "name" })
 
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
@@ -57,10 +53,12 @@ export function EmployeeCreatePage() {
       password: "",
       full_name: "",
       employee_code: "",
-      role: "OPERATOR",
+      role_ids: [],
       email: "",
     },
   })
+
+  const selectedRoleIds = form.watch("role_ids")
 
   const onSubmit = form.handleSubmit(async (values) => {
     setFormError(null)
@@ -70,7 +68,7 @@ export function EmployeeCreatePage() {
         password: values.password,
         full_name: values.full_name,
         employee_code: values.employee_code,
-        role: values.role,
+        roles: values.role_ids,
         email: values.email,
       })
       toast.success(`${employee.full_name} created.`)
@@ -79,8 +77,11 @@ export function EmployeeCreatePage() {
       const apiError = normalizeError(error)
       setFormError(apiError.detail)
       for (const [field, messages] of Object.entries(apiError.fieldErrors)) {
-        if (field in values) {
-          form.setError(field as keyof FormValues, { message: messages.join(" ") })
+        const target = field === "roles" || field === "role" ? "role_ids" : field
+        if (target in values) {
+          form.setError(target as keyof FormValues, {
+            message: messages.join(" "),
+          })
         }
       }
     }
@@ -90,7 +91,7 @@ export function EmployeeCreatePage() {
     <div className="space-y-5">
       <PageHeader
         title="New employee"
-        description="Creates an account immediately with a password you set. RBAC roles and department memberships are assigned separately."
+        description="Creates an account immediately with a password you set. Business roles come from Dynamic RBAC and can be combined."
         crumbs={[{ label: "Employees", to: "/employees" }, { label: "New" }]}
         actions={
           <Button variant="outline" asChild>
@@ -160,33 +161,6 @@ export function EmployeeCreatePage() {
               </FormField>
 
               <FormField
-                id="role"
-                label="Production role"
-                required
-                error={form.formState.errors.role?.message}
-                description="Determines which department may assign this employee."
-              >
-                <Controller
-                  control={form.control}
-                  name="role"
-                  render={({ field }) => (
-                    <Select value={field.value} onValueChange={field.onChange}>
-                      <SelectTrigger id="role">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {LEGACY_ROLES.map((role) => (
-                          <SelectItem key={role.value} value={role.value}>
-                            {role.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  )}
-                />
-              </FormField>
-
-              <FormField
                 id="email"
                 label="Email address"
                 error={form.formState.errors.email?.message}
@@ -195,6 +169,68 @@ export function EmployeeCreatePage() {
                 <Input id="email" type="email" {...form.register("email")} />
               </FormField>
             </FormGrid>
+
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium">Roles</legend>
+              <p className="text-xs text-muted-foreground">
+                Assign one or more Dynamic Roles. System and custom roles are all
+                listed; none is required, but an account with no role has no access.
+              </p>
+              {form.formState.errors.role_ids?.message ? (
+                <p role="alert" className="text-xs font-medium text-destructive">
+                  {form.formState.errors.role_ids.message}
+                </p>
+              ) : null}
+              {roles.isPending ? (
+                <p className="text-xs text-muted-foreground">Loading roles…</p>
+              ) : roles.isError ? (
+                <p role="alert" className="text-xs text-destructive">
+                  Could not load roles. {normalizeError(roles.error).detail}
+                </p>
+              ) : (roles.data?.results ?? []).length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  No active roles are available. Create one under Roles first.
+                </p>
+              ) : (
+                <div className="max-h-48 space-y-1.5 overflow-y-auto rounded-lg border border-border p-2">
+                  {(roles.data?.results ?? []).map((role) => {
+                    const checked = selectedRoleIds.includes(role.id)
+                    return (
+                      <label
+                        key={role.id}
+                        className="flex items-start gap-2 rounded px-1 py-1 text-sm hover:bg-muted"
+                      >
+                        <Checkbox
+                          checked={checked}
+                          onCheckedChange={(next) =>
+                            form.setValue(
+                              "role_ids",
+                              next === true
+                                ? [...selectedRoleIds, role.id]
+                                : selectedRoleIds.filter((id) => id !== role.id),
+                              { shouldDirty: true },
+                            )
+                          }
+                        />
+                        <span className="space-y-0.5">
+                          <span className="flex items-center gap-2">
+                            {role.name}
+                            <code className="text-xs text-muted-foreground">
+                              {role.code}
+                            </code>
+                          </span>
+                          {role.description ? (
+                            <span className="block text-xs text-muted-foreground">
+                              {role.description}
+                            </span>
+                          ) : null}
+                        </span>
+                      </label>
+                    )
+                  })}
+                </div>
+              )}
+            </fieldset>
           </CardContent>
         </Card>
 
@@ -205,12 +241,12 @@ export function EmployeeCreatePage() {
           <CardContent className="space-y-3 text-sm text-muted-foreground">
             <ul className="list-disc space-y-2 pl-4">
               <li>
-                The legacy production role is bridged into the matching system RBAC
-                role.
+                Each selected Role is assigned through Dynamic RBAC
+                (<code>UserRole</code>), with assignment history preserved.
               </li>
               <li>
-                A department membership is created for the matching production
-                department.
+                System roles also create their department membership so the
+                employee can be assigned production work.
               </li>
               <li>
                 An email verification message is queued when an address is provided.

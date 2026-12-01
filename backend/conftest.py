@@ -5,8 +5,28 @@ import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from PIL import Image
 
-from apps.accounts.models import Role, User
+from apps.accounts.models import User
 from apps.orders.models import Order
+from apps.rbac.constants import SYSTEM_ROLES
+from apps.rbac.models import Department, DepartmentMembership, Role, UserRole
+
+
+def grant_role(user, code: str):
+    """Assign a system role and its implied department memberships explicitly.
+
+    Fixtures used to rely on the removed legacy-role mirroring signal; they now
+    create the Dynamic RBAC data they depend on directly.
+    """
+    role = Role.objects.get(code=code)
+    UserRole.objects.get_or_create(user=user, role=role, revoked_at__isnull=True)
+    for department_code in SYSTEM_ROLES[code]["departments"]:
+        DepartmentMembership.objects.get_or_create(
+            user=user,
+            department=Department.objects.get(code=department_code),
+            ended_at__isnull=True,
+            defaults={"is_primary": True},
+        )
+    return user
 
 
 def make_image_bytes(color=(200, 50, 50), size=(120, 80), fmt="PNG") -> bytes:
@@ -25,36 +45,36 @@ def sample_image() -> SimpleUploadedFile:
 
 @pytest.fixture
 def admin_user(db) -> User:
-    return User.objects.create_user(
+    user = User.objects.create_user(
         username="admin1",
         password="Admin12345!",
         employee_code="ADM-001",
         full_name="Admin One",
-        role=Role.ADMIN,
         is_staff=True,
     )
+    return grant_role(user, "ADMIN")
 
 
 @pytest.fixture
 def cutting_user(db) -> User:
-    return User.objects.create_user(
+    user = User.objects.create_user(
         username="cutter1",
         password="Cutter12345!",
         employee_code="CUT-001",
         full_name="Cutter One",
-        role=Role.CUTTING_MAN,
     )
+    return grant_role(user, "CUTTING_MAN")
 
 
 @pytest.fixture
 def operator_user(db) -> User:
-    return User.objects.create_user(
+    user = User.objects.create_user(
         username="operator1",
         password="Operator12345!",
         employee_code="OPR-001",
         full_name="Operator One",
-        role=Role.OPERATOR,
     )
+    return grant_role(user, "OPERATOR")
 
 
 @pytest.fixture

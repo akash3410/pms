@@ -31,6 +31,30 @@ pip install -r requirements-dev.txt
 The system PostgreSQL cluster uses **peer** auth and may not allow creating
 roles without root. A private, user-space cluster avoids that entirely.
 
+### Using the cluster already in this repository
+`backend/pgdata` is a prepared cluster (port `55432`, `trust` auth on
+localhost, data dir owned by the current user). It is **not** a system service,
+so it stops on reboot, logout, or after an explicit `pg_ctl stop`. While it is
+down, `runserver` fails with:
+
+```
+connection to server at "127.0.0.1", port 55432 failed: Connection refused
+```
+
+Start it with the helper (it finds `pg_ctl` and reads the port from `.env`):
+
+```bash
+cd backend
+./scripts/db.sh start      # or: stop | restart | status | logs
+python manage.py runserver
+```
+
+> `sudo systemctl start postgresql` starts the **system** cluster on port
+> `5432`, which this project does not use — the connection to `55432` will
+> still be refused.
+
+The rest of this section recreates an equivalent cluster from scratch.
+
 ```bash
 PGBIN=/usr/lib/postgresql/16/bin        # adjust to your version
 export PGDATA=$HOME/.poms_pgdata

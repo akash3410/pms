@@ -22,7 +22,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { authApi } from "@/features/auth/api"
 import { useSession } from "@/features/auth/session"
-import { formatDateTime, humanize } from "@/lib/format"
+import { formatDateTime } from "@/lib/format"
 import { normalizeError } from "@/lib/api/errors"
 
 const profileSchema = z.object({
@@ -194,10 +194,6 @@ export function ProfilePage() {
                     ))
                   )}
                 </div>
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground">Production role</p>
-                <p className="font-medium">{humanize(user.role)}</p>
               </div>
               <div>
                 <p className="text-xs text-muted-foreground">Account created</p>

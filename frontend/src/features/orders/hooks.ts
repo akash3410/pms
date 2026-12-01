@@ -133,18 +133,19 @@ export function useCreateOrderNote(id: string) {
  * Employees eligible for a department assignment.
  *
  * Assignment validation lives in the backend (`resolve_assignee`): the employee
- * must hold the matching legacy role and be active. The UI mirrors that filter so
- * invalid choices are not offered, but the backend remains the authority.
+ * must be active and hold an active membership in the department. The UI mirrors
+ * that filter so invalid choices are not offered, but the backend remains the
+ * authority.
  */
 export function useAssigneeOptions(department: DepartmentCode, enabled = true) {
-  const requiredRole = department === "CUTTING" ? "CUTTING_MAN" : "OPERATOR"
   return useQuery({
     queryKey: ["employees", "assignable", department],
     queryFn: () => employeesApi.list({ page_size: 200, ordering: "employee_code" }),
     enabled,
     select: (data): Employee[] =>
       data.results.filter(
-        (employee) => employee.is_active && employee.role === requiredRole,
+        (employee) =>
+          employee.is_active && employee.departments.includes(department),
       ),
   })
 }

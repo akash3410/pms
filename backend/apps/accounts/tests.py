@@ -1,18 +1,23 @@
 """Model tests for the accounts app."""
 import pytest
 
-from apps.accounts.models import Role, User
+from apps.accounts.models import User
+from apps.rbac.models import UserRole
 
 
 @pytest.mark.django_db
 class TestUserModel:
-    def test_role_helpers(self):
-        admin = User(employee_code="A1", full_name="A", role=Role.ADMIN)
-        cutter = User(employee_code="C1", full_name="C", role=Role.CUTTING_MAN)
-        operator = User(employee_code="O1", full_name="O", role=Role.OPERATOR)
-        assert admin.is_admin and not admin.is_employee
-        assert cutter.is_cutting_man and cutter.is_employee
-        assert operator.is_operator and operator.is_employee
+    def test_user_has_no_legacy_role_field(self):
+        assert not hasattr(User, "role")
+
+    def test_creating_a_user_assigns_no_business_role(self, db):
+        user = User.objects.create_user(
+            username="plain",
+            password="x",
+            employee_code="PLN-001",
+            full_name="Plain User",
+        )
+        assert not UserRole.objects.filter(user=user).exists()
 
     def test_employee_code_is_uppercased(self, db):
         user = User.objects.create_user(
@@ -20,7 +25,6 @@ class TestUserModel:
             password="x",
             employee_code=" cut-009 ",
             full_name="Mixed Case",
-            role=Role.CUTTING_MAN,
         )
         assert user.employee_code == "CUT-009"
 
@@ -37,7 +41,6 @@ class TestUserModel:
                 password="x",
                 employee_code="CUT-001",
                 full_name="Dup",
-                role=Role.CUTTING_MAN,
             )
 
     def test_inactive_flag(self, operator_user):

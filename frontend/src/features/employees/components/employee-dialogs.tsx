@@ -1,13 +1,13 @@
 import { zodResolver } from "@hookform/resolvers/zod"
 import { AlertCircle, Loader2 } from "lucide-react"
 import * as React from "react"
-import { Controller, useForm } from "react-hook-form"
+import { useForm } from "react-hook-form"
 import { toast } from "sonner"
 import { z } from "zod"
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog"
 import { FormField, FormGrid } from "@/components/shared/form-field"
-import { Alert, AlertDescription } from "@/components/ui/misc"
+import { Alert, AlertDescription, Checkbox } from "@/components/ui/misc"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -18,9 +18,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { employeesApi } from "@/features/employees/api"
-import { LEGACY_ROLES, type Employee } from "@/features/employees/types"
+import type { Employee } from "@/features/employees/types"
+import { useRoles } from "@/features/rbac/hooks"
 import { useSession } from "@/features/auth/session"
 import { normalizeError } from "@/lib/api/errors"
 import { useQueryClient } from "@tanstack/react-query"
@@ -31,10 +31,7 @@ import { useQueryClient } from "@tanstack/react-query"
 const editSchema = z.object({
   full_name: z.string().trim().min(1, "Full name is required.").max(150),
   employee_code: z.string().trim().min(1, "Employee code is required.").max(40),
-  role: z.custom<Employee["role"]>(
-    (value) => value === "ADMIN" || value === "CUTTING_MAN" || value === "OPERATOR",
-    { message: "Select a role." },
-  ),
+  role_ids: z.array(z.string()),
   email: z.union([z.literal(""), z.email("Enter a valid email address.")]),
 })
 type EditValues = z.infer<typeof editSchema>
@@ -42,9 +39,9 @@ type EditValues = z.infer<typeof editSchema>
 /**
  * Employee profile edit.
  *
- * `role` is the legacy production role. Changing it requires
- * `users.manage_users` at scope ALL on the backend and is rejected while the
- * employee still holds active assignments of the other kind — both surfaced here.
+ * Roles are Dynamic Role ids. Submitting them replaces the active assignments
+ * (revocations keep history); the backend requires `users.manage_users` at scope
+ * ALL and audits every change.
  */
 export function EditEmployeeDialog({
   employee,
@@ -58,30 +55,59 @@ export function EditEmployeeDialog({
   const queryClient = useQueryClient()
   const [pending, setPending] = React.useState(false)
   const [formError, setFormError] = React.useState<string | null>(null)
+  const roles = useRoles({ page_size: 200, is_active: true, ordering: "name" })
   const form = useForm<EditValues>({
     resolver: zodResolver(editSchema),
-    values: {
+    defaultValues: {
       full_name: employee.full_name,
       employee_code: employee.employee_code,
-      role: employee.role,
+      role_ids: [],
       email: employee.email ?? "",
     },
   })
+
+  const roleIdsByCode = React.useMemo(
+    () => new Map((roles.data?.results ?? []).map((role) => [role.code, role.id])),
+    [roles.data],
+  )
+
+  React.useEffect(() => {
+    if (!open) return
+    form.reset({
+      full_name: employee.full_name,
+      employee_code: employee.employee_code,
+      email: employee.email ?? "",
+      role_ids: employee.roles
+        .map((code) => roleIdsByCode.get(code))
+        .filter((id): id is string => Boolean(id)),
+    })
+    setFormError(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, employee, roleIdsByCode])
+
+  const selectedRoleIds = form.watch("role_ids")
 
   const onSubmit = form.handleSubmit(async (values) => {
     setFormError(null)
     setPending(true)
     try {
-      await employeesApi.update(employee.id, values)
+      await employeesApi.update(employee.id, {
+        full_name: values.full_name,
+        employee_code: values.employee_code,
+        email: values.email,
+        roles: values.role_ids,
+      })
       toast.success("Employee updated.")
       await queryClient.invalidateQueries({ queryKey: ["employees"] })
+      await queryClient.invalidateQueries({ queryKey: ["rbac"] })
       onOpenChange(false)
     } catch (error) {
       const apiError = normalizeError(error)
       setFormError(apiError.detail)
       for (const [field, messages] of Object.entries(apiError.fieldErrors)) {
-        if (field in values) {
-          form.setError(field as keyof EditValues, { message: messages.join(" ") })
+        const target = field === "roles" || field === "role" ? "role_ids" : field
+        if (target in values) {
+          form.setError(target as keyof EditValues, { message: messages.join(" ") })
         }
       }
     } finally {
@@ -126,34 +152,62 @@ export function EditEmployeeDialog({
             >
               <Input id="edit_employee_code" {...form.register("employee_code")} />
             </FormField>
-
-            <FormField
-              id="edit_role"
-              label="Production role"
-              required
-              error={form.formState.errors.role?.message}
-              description="Drives which department can assign this employee."
-            >
-              <Controller
-                control={form.control}
-                name="role"
-                render={({ field }) => (
-                  <Select value={field.value} onValueChange={field.onChange}>
-                    <SelectTrigger id="edit_role">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {LEGACY_ROLES.map((role) => (
-                        <SelectItem key={role.value} value={role.value}>
-                          {role.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
-              />
-            </FormField>
           </FormGrid>
+
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium">Roles</legend>
+            <p className="text-xs text-muted-foreground">
+              Saving replaces the active role assignments. Revoked assignments stay
+              in the history.
+            </p>
+            {form.formState.errors.role_ids?.message ? (
+              <p role="alert" className="text-xs font-medium text-destructive">
+                {form.formState.errors.role_ids.message}
+              </p>
+            ) : null}
+            {roles.isPending ? (
+              <p className="text-xs text-muted-foreground">Loading roles…</p>
+            ) : roles.isError ? (
+              <p role="alert" className="text-xs text-destructive">
+                Could not load roles. {normalizeError(roles.error).detail}
+              </p>
+            ) : (
+              <div className="max-h-44 space-y-1.5 overflow-y-auto rounded-lg border border-border p-2">
+                {(roles.data?.results ?? []).map((role) => (
+                  <label
+                    key={role.id}
+                    className="flex items-start gap-2 rounded px-1 py-1 text-sm hover:bg-muted"
+                  >
+                    <Checkbox
+                      checked={selectedRoleIds.includes(role.id)}
+                      onCheckedChange={(next) =>
+                        form.setValue(
+                          "role_ids",
+                          next === true
+                            ? [...selectedRoleIds, role.id]
+                            : selectedRoleIds.filter((id) => id !== role.id),
+                          { shouldDirty: true },
+                        )
+                      }
+                    />
+                    <span className="space-y-0.5">
+                      <span className="flex items-center gap-2">
+                        {role.name}
+                        <code className="text-xs text-muted-foreground">
+                          {role.code}
+                        </code>
+                      </span>
+                      {role.description ? (
+                        <span className="block text-xs text-muted-foreground">
+                          {role.description}
+                        </span>
+                      ) : null}
+                    </span>
+                  </label>
+                ))}
+              </div>
+            )}
+          </fieldset>
 
           <FormField
             id="edit_email"

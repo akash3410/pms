@@ -343,7 +343,7 @@ class TestDjangoAdminSurface:
         admin = UserAdmin(User, AdminSite())
         assert admin.has_add_permission(None) is False
         assert admin.has_delete_permission(None) is False
-        for field in ("role", "is_active", "is_staff", "is_superuser"):
+        for field in ("is_active", "is_staff", "is_superuser"):
             assert field in admin.readonly_fields
 
     def test_audit_log_is_not_registered_in_admin(self):

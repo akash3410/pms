@@ -60,7 +60,7 @@ def assign(user, role):
 
 
 def strip_roles(user):
-    """Remove the legacy-bridge assignments so a test controls access exactly."""
+    """Revoke all assignments so a test controls access exactly."""
     UserRole.objects.filter(user=user, revoked_at__isnull=True).update(
         revoked_at=timezone.now()
     )
@@ -218,7 +218,6 @@ class TestMultipleRolesAndScopes:
         mine = make_order(admin_user, cutting_user, operator_user, "ORD-MINE")
         other_cutter = User.objects.create_user(
             username="c2", password="x", employee_code="CUT-222", full_name="C2",
-            role="CUTTING_MAN",
         )
         make_order(admin_user, other_cutter, operator_user, "ORD-OTHER")
         strip_roles(cutting_user)
@@ -235,7 +234,6 @@ class TestMultipleRolesAndScopes:
         make_order(admin_user, cutting_user, operator_user, "ORD-N1")
         other_cutter = User.objects.create_user(
             username="c3", password="x", employee_code="CUT-333", full_name="C3",
-            role="CUTTING_MAN",
         )
         make_order(admin_user, other_cutter, operator_user, "ORD-N2")
 
@@ -283,7 +281,6 @@ class TestMultipleRolesAndScopes:
         make_order(admin_user, cutting_user, operator_user, "ORD-DEPT")
         outsider = User.objects.create_user(
             username="outs", password="x", employee_code="CUT-444", full_name="Out",
-            role="CUTTING_MAN",
         )
         operator_dept = Department.objects.get(code="OPERATOR")
         strip_roles(operator_user)

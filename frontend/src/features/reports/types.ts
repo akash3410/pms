@@ -28,7 +28,8 @@ export interface EmployeePerformanceRow {
     id: string
     full_name: string
     employee_code: string
-    role: string
+    role: string | null
+    roles: string[]
     is_active: boolean
   }
   cutting_assigned: number

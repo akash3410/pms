@@ -8,11 +8,13 @@ from django.utils import timezone
 from PIL import Image
 from rest_framework.test import APIClient
 
-from apps.accounts.models import Role, User
+from apps.accounts.models import User
 from apps.orders.models import Order
 from apps.production.models import OrderNote, ProductionStatusHistory
+from apps.rbac.models import DepartmentMembership
 from apps.targets.models import CompletionCredit, EmployeeTarget
 from common.enums import Department, OverallStatus, PeriodType, ProductionStatus
+from conftest import grant_role
 
 pytestmark = pytest.mark.django_db
 
@@ -103,10 +105,10 @@ class TestStatusUpdates:
 
     def test_unassigned_employee_cannot_update(self, admin_user, cutting_user, operator_user):
         order_id = _make_order(admin_user, cutting_user, operator_user)
-        intruder = User.objects.create_user(
+        intruder = grant_role(User.objects.create_user(
             username="in2", password="x", employee_code="CUT-777",
-            full_name="Intruder", role=Role.CUTTING_MAN,
-        )
+            full_name="Intruder",
+        ), "CUTTING_MAN")
         resp = auth_client(intruder).patch(
             f"/api/v1/orders/{order_id}/status/", {"status": ProductionStatus.COMPLETED}, format="json"
         )
@@ -237,13 +239,12 @@ class TestNoopAndReassignment:
         # Both the original and the replacement cutting man have a target today,
         # so without the guard the replacement would receive a (leaked) credit.
         self._target_for(cutting_user, admin_user)
-        replacement = User.objects.create_user(
+        replacement = grant_role(User.objects.create_user(
             username="cutting_b",
             password="x",
             employee_code="CUT-B",
             full_name="Cutting B",
-            role=Role.CUTTING_MAN,
-        )
+        ), "CUTTING_MAN")
         self._target_for(replacement, admin_user)
 
         order_id = _make_order(admin_user, cutting_user, operator_user)
@@ -295,11 +296,9 @@ class TestNoopAndReassignment:
 # --------------------------------------------------------------------------- #
 def _make_target(employee, created_by, period_type=PeriodType.DAILY):
     """Create a target for ``employee`` covering today (eligible for credit)."""
-    dept = (
-        Department.CUTTING
-        if employee.role == Role.CUTTING_MAN
-        else Department.OPERATOR
-    )
+    dept = DepartmentMembership.objects.filter(
+        user=employee, ended_at__isnull=True
+    ).values_list("department__code", flat=True).first()
     today = timezone.localdate()
     return EmployeeTarget.objects.create(
         employee=employee,
@@ -446,10 +445,10 @@ class TestRuleBReassignmentPreservesCompletion:
         return order_id
 
     def test_completed_department_preserved_and_not_recredited(self, admin_user, cutting_user, operator_user):
-        replacement = User.objects.create_user(
+        replacement = grant_role(User.objects.create_user(
             username="repl_b", password="x", employee_code="CUT-B",
-            full_name="Replacement B", role=Role.CUTTING_MAN,
-        )
+            full_name="Replacement B",
+        ), "CUTTING_MAN")
         order_id = self._complete_and_reassign(
             admin_user, cutting_user, operator_user, replacement
         )
@@ -460,10 +459,10 @@ class TestRuleBReassignmentPreservesCompletion:
         assert _credits(cutting_user, order_id) == 1
 
     def test_reopen_then_new_assignee_completes_credits_new_assignee(self, admin_user, cutting_user, operator_user):
-        replacement = User.objects.create_user(
+        replacement = grant_role(User.objects.create_user(
             username="repl_b2", password="x", employee_code="CUT-B2",
-            full_name="Replacement B2", role=Role.CUTTING_MAN,
-        )
+            full_name="Replacement B2",
+        ), "CUTTING_MAN")
         order_id = self._complete_and_reassign(
             admin_user, cutting_user, operator_user, replacement
         )

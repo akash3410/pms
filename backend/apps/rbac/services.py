@@ -18,7 +18,6 @@ from apps.audit.services import record
 from .access import effective_permission_keys
 from .constants import (
     MANAGEMENT_PERMISSION_KEYS,
-    SYSTEM_DEPARTMENTS,
     SYSTEM_ROLE_CODES,
     SYSTEM_ROLES,
 )
@@ -126,74 +125,66 @@ def _actor_is_superuser(actor) -> bool:
 
 
 # --------------------------------------------------------------------------- #
-# Legacy bridge (transitional)
+# System-role department membership
 # --------------------------------------------------------------------------- #
-@transaction.atomic
-def sync_legacy_role(user, legacy_role: str | None = None, *, actor=None) -> None:
-    """Mirror the legacy ``User.role`` value onto system roles and departments.
+def _grant_system_departments(user, role: Role, actor) -> None:
+    """Ensure the departments implied by a system role are active memberships.
 
-    This is a *data bridge*, not an authorization rule: no permission check reads
-    ``User.role``. It exists so that legacy accounts, fixtures and clients that
-    still send ``role`` keep exactly the access they had, while authorization
-    itself is permission-based.
+    Department membership remains its own data model with its own management
+    workflows; this only keeps it consistent when a system role is assigned. It
+    never overwrites an existing active membership.
     """
-    legacy = legacy_role if legacy_role is not None else getattr(user, "role", None)
-    if not legacy:
+    if not role.is_system:
         return
-    spec = SYSTEM_ROLES.get(legacy)
-    if spec is None:
+    spec = SYSTEM_ROLES.get(role.code)
+    if not spec:
         return
-    role = Role.objects.filter(code=legacy, is_system=True).first()
-    if role is None:  # catalogue not seeded (e.g. during initial migrate)
-        return
-
-    now = timezone.now()
-
-    live_system_roles = UserRole.objects.filter(
-        user=user, revoked_at__isnull=True, role__is_system=True
-    ).exclude(role=role)
-    live_system_roles.update(revoked_at=now, revoked_by=actor)
-
-    if not UserRole.objects.filter(
-        user=user, role=role, revoked_at__isnull=True
-    ).exists():
-        UserRole.objects.create(user=user, role=role, assigned_by=actor)
-
-    desired = set(spec.get("departments", ()))
-    memberships = DepartmentMembership.objects.select_related("department").filter(
-        user=user,
-        ended_at__isnull=True,
-        department__code__in=SYSTEM_DEPARTMENTS.keys(),
-    )
-    for membership in memberships:
-        if membership.department.code not in desired:
-            membership.ended_at = now
-            membership.is_primary = False
-            membership.save(update_fields=["ended_at", "is_primary", "updated_at"])
-
-    for code in desired:
-        department = Department.objects.filter(code=code).first()
+    for code in spec.get("departments", ()):
+        department = Department.objects.filter(code=code, is_active=True).first()
         if department is None:
             continue
-        membership = DepartmentMembership.objects.filter(
+        if DepartmentMembership.objects.filter(
             user=user, department=department, ended_at__isnull=True
-        ).first()
-        if membership is None:
-            DepartmentMembership.objects.filter(
-                user=user, is_primary=True, ended_at__isnull=True
-            ).update(is_primary=False)
-            DepartmentMembership.objects.create(
-                user=user,
-                department=department,
-                is_primary=True,
-                assigned_by=actor,
-            )
-        elif not membership.is_primary:
-            DepartmentMembership.objects.filter(
-                user=user, is_primary=True, ended_at__isnull=True
-            ).exclude(pk=membership.pk).update(is_primary=False)
-            membership.is_primary = True
-            membership.save(update_fields=["is_primary", "updated_at"])
+        ).exists():
+            continue
+        DepartmentMembership.objects.filter(
+            user=user, is_primary=True, ended_at__isnull=True
+        ).update(is_primary=False)
+        DepartmentMembership.objects.create(
+            user=user,
+            department=department,
+            is_primary=True,
+            assigned_by=actor,
+        )
+
+
+def _release_system_departments(user, role: Role, actor) -> None:
+    """End memberships implied by a revoked system role.
+
+    History is preserved: the membership is ended (``ended_at``), never deleted.
+    A department is only released when no other active system role still grants
+    it.
+    """
+    if not role.is_system:
+        return
+    spec = SYSTEM_ROLES.get(role.code)
+    if not spec:
+        return
+    still_granted: set[str] = set()
+    for assignment in UserRole.objects.filter(
+        user=user, revoked_at__isnull=True, role__is_system=True
+    ).select_related("role"):
+        still_granted.update(SYSTEM_ROLES.get(assignment.role.code, {}).get("departments", ()))
+
+    now = timezone.now()
+    for code in spec.get("departments", ()):
+        if code in still_granted:
+            continue
+        DepartmentMembership.objects.filter(
+            user=user,
+            department__code=code,
+            ended_at__isnull=True,
+        ).update(ended_at=now, is_primary=False)
 
 
 # --------------------------------------------------------------------------- #
@@ -398,6 +389,7 @@ def assign_role(actor, user, role: Role, *, request=None) -> UserRole:
         raise ValidationError({"role": "This role is already assigned to the user."})
 
     assignment = UserRole.objects.create(user=user, role=role, assigned_by=actor)
+    _grant_system_departments(user, role, actor)
     record(
         actor=actor,
         action="user_role.assigned",
@@ -424,6 +416,7 @@ def revoke_role(actor, assignment: UserRole, *, request=None) -> UserRole:
     assignment.revoked_at = timezone.now()
     assignment.revoked_by = actor if getattr(actor, "pk", None) else None
     assignment.save(update_fields=["revoked_at", "revoked_by", "updated_at"])
+    _release_system_departments(user, assignment.role, actor)
 
     if user.pk == getattr(actor, "pk", None):
         _assert_actor_retains_management(actor, before_keys)

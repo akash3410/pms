@@ -13,6 +13,7 @@ from rest_framework.views import APIView
 
 from apps.accounts.models import User
 from apps.accounts.permissions import IsActiveUser
+from apps.accounts.role_compat import active_role_codes, legacy_role_code
 from apps.orders.models import Order
 from apps.orders.serializers import OrderSerializer
 from apps.rbac.models import DepartmentMembership, UserRole
@@ -144,7 +145,8 @@ class EmployeePerformanceView(ReportBaseView):
                     "id": str(emp.id),
                     "full_name": emp.full_name,
                     "employee_code": emp.employee_code,
-                    "role": emp.role,
+                    "role": legacy_role_code(emp),
+                    "roles": sorted(active_role_codes(emp)),
                     "is_active": emp.is_active,
                 },
                 "cutting_assigned": emp.cutting_assigned,

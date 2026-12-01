@@ -1,13 +1,9 @@
 """Accounts app: user model, invitation workflow, and system configuration.
 
-Transitional note
------------------
-``User.role`` is retained as a **legacy compatibility field** for the existing
-API contract and for the 164 pre-existing tests. Authorization never reads it:
-every access decision goes through :mod:`apps.rbac`. A post-save signal mirrors
-the legacy value onto the equivalent system role and department membership so
-existing clients keep working during the transition (see
-``docs/rbac/phase-2-architecture.md`` decision D-1).
+Business role assignment lives exclusively in Dynamic RBAC (``rbac.Role`` +
+``rbac.UserRole``). The legacy fixed-choice ``User.role`` field and the signal
+that mirrored it have been removed; see ``apps.accounts.role_compat`` for the
+read-only, derived ``role`` value kept on transitional API responses.
 """
 from __future__ import annotations
 
@@ -21,19 +17,10 @@ from django.utils.translation import gettext_lazy as _
 from common.models import TimeStampedUUIDModel
 
 
-class Role(models.TextChoices):
-    """Legacy fixed roles (transitional — not used for authorization)."""
-
-    ADMIN = "ADMIN", _("Admin")
-    CUTTING_MAN = "CUTTING_MAN", _("Cutting Man")
-    OPERATOR = "OPERATOR", _("Operator")
-
-
 class UserManager(DjangoUserManager):
     """User manager that keeps ``createsuperuser`` usable (finding M-02)."""
 
     def create_superuser(self, username, email=None, password=None, **extra_fields):
-        extra_fields.setdefault("role", Role.ADMIN)
         extra_fields.setdefault("is_staff", True)
         extra_fields.setdefault("is_superuser", True)
         extra_fields.setdefault("full_name", extra_fields.get("full_name") or username)
@@ -65,13 +52,6 @@ class User(AbstractUser, TimeStampedUUIDModel):
         unique=True,
         help_text="Unique human-readable employee identifier.",
     )
-    role = models.CharField(
-        max_length=20,
-        choices=Role.choices,
-        default=Role.OPERATOR,
-        db_index=True,
-        help_text="Legacy fixed role. Authorization uses RBAC permissions instead.",
-    )
     email_verified_at = models.DateTimeField(null=True, blank=True)
     requires_email_verification = models.BooleanField(
         default=False,
@@ -94,31 +74,10 @@ class User(AbstractUser, TimeStampedUUIDModel):
                 name="uniq_user_email_ci",
             ),
         ]
-        indexes = [
-            models.Index(fields=["role", "is_active"]),
-            models.Index(fields=["email"]),
-        ]
+        indexes = [models.Index(fields=["email"])]
 
     def __str__(self) -> str:
         return f"{self.full_name} ({self.employee_code})"
-
-    # -- Legacy role helpers (kept for backwards compatibility) -------------
-    @property
-    def is_admin(self) -> bool:
-        return self.role == Role.ADMIN
-
-    @property
-    def is_cutting_man(self) -> bool:
-        return self.role == Role.CUTTING_MAN
-
-    @property
-    def is_operator(self) -> bool:
-        return self.role == Role.OPERATOR
-
-    @property
-    def is_employee(self) -> bool:
-        """True for non-admin staff roles that perform production work."""
-        return self.role in {Role.CUTTING_MAN, Role.OPERATOR}
 
     @property
     def is_email_verified(self) -> bool:

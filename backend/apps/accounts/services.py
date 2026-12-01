@@ -445,7 +445,6 @@ def _accept_locked(invitation: Invitation, password: str, *, request=None):
             email=invitation.email,
             full_name=invitation.full_name or invitation.email.split("@")[0],
             employee_code=invitation.employee_code,
-            role="OPERATOR",
         )
         if not user.employee_code:
             user.employee_code = f"INV-{secrets.token_hex(3).upper()}"
@@ -493,23 +492,43 @@ def create_employee_account(actor, *, data: dict, request=None):
     user_model = get_user_model()
     password = data.pop("password")
     email = (data.get("email") or "").strip()
-    role = data.get("role") or "OPERATOR"
+    role_ids = [str(value) for value in (data.pop("roles", None) or [])]
+    legacy_role = data.pop("role", None)
 
-    # Creating an account with an elevated legacy role is a role assignment in
-    # disguise (the legacy value is bridged into a system role).
-    if role != "OPERATOR" and actor is not None:
+    from apps.rbac.models import Role
+
+    roles = list(Role.objects.filter(pk__in=role_ids)) if role_ids else []
+    if role_ids and len(roles) != len(set(role_ids)):
+        raise ValidationError({"roles": "One or more selected roles do not exist."})
+    inactive = sorted(role.code for role in roles if not role.is_active)
+    if inactive:
+        raise ValidationError(
+            {"roles": f"Inactive roles cannot be assigned: {', '.join(inactive)}."}
+        )
+
+    # Deprecated input adapter: old clients send one legacy role code instead of
+    # Role ids. It is resolved to the real Dynamic Role and never stored.
+    if legacy_role and not roles:
+        role = Role.objects.filter(code=legacy_role, is_active=True).first()
+        if role is None:
+            raise ValidationError({"role": "Unknown or inactive role."})
+        roles = [role]
+
+    # Assigning any role is a privileged operation. Superusers pass because the
+    # RBAC resolver already reports every permission for ``is_superuser=True``.
+    if roles and actor is not None:
         from rest_framework.exceptions import PermissionDenied
 
-        from apps.rbac.access import get_access
+        from apps.rbac.access import EffectiveAccess
 
-        access = get_access(actor)
+        access = EffectiveAccess(actor)
         if not (
             access.has_permission("users.manage_users")
             and access.has_scope("users.manage_users", "ALL")
         ):
             raise PermissionDenied(
-                "Creating an account with this role requires user-management "
-                "permission."
+                "Assigning roles when creating an account requires "
+                "user-management permission."
             )
 
     candidate = user_model(
@@ -517,7 +536,6 @@ def create_employee_account(actor, *, data: dict, request=None):
         email=email,
         full_name=data["full_name"],
         employee_code=data["employee_code"],
-        role=role,
         is_active=data.get("is_active", True),
     )
     _validate_password(password, candidate)
@@ -528,6 +546,12 @@ def create_employee_account(actor, *, data: dict, request=None):
     candidate.set_password(password)
     candidate.save()
 
+    if roles:
+        from apps.rbac.services import assign_role
+
+        for role in roles:
+            assign_role(actor, candidate, role, request=request)
+
     record(
         actor=actor,
         action="user.created",
@@ -536,8 +560,8 @@ def create_employee_account(actor, *, data: dict, request=None):
             "username": candidate.username,
             "email": candidate.email,
             "employee_code": candidate.employee_code,
-            "role": candidate.role,
-            "is_active": candidate.is_active,
+            "roles": sorted(role.code for role in roles),
+                "is_active": candidate.is_active,
         },
         request=request,
     )

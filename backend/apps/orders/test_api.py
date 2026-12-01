@@ -7,10 +7,11 @@ from django.db import IntegrityError, transaction
 from PIL import Image
 from rest_framework.test import APIClient
 
-from apps.accounts.models import Role, User
+from apps.accounts.models import User
 from apps.orders.images import generate_order_card_image
 from apps.orders.models import Order
 from common.enums import Department, OverallStatus
+from conftest import grant_role
 
 pytestmark = pytest.mark.django_db
 
@@ -122,10 +123,10 @@ class TestOrderVisibility:
 
     def test_unrelated_employee_sees_none(self, admin_user, cutting_user, operator_user):
         _create_order(auth_client(admin_user), cutting=cutting_user, operator=operator_user)
-        other = User.objects.create_user(
+        other = grant_role(User.objects.create_user(
             username="other", password="x", employee_code="OPR-999",
-            full_name="Other Op", role=Role.OPERATOR,
-        )
+            full_name="Other Op",
+        ), "OPERATOR")
         resp = auth_client(other).get("/api/v1/orders/")
         assert resp.status_code == 200
         assert resp.data["count"] == 0
@@ -133,10 +134,10 @@ class TestOrderVisibility:
     def test_employee_cannot_retrieve_unassigned_order(self, admin_user, cutting_user, operator_user):
         resp = _create_order(auth_client(admin_user), cutting=cutting_user, operator=operator_user)
         order_id = resp.data["id"]
-        other = User.objects.create_user(
+        other = grant_role(User.objects.create_user(
             username="intruder", password="x", employee_code="CUT-999",
-            full_name="Intruder", role=Role.CUTTING_MAN,
-        )
+            full_name="Intruder",
+        ), "CUTTING_MAN")
         resp2 = auth_client(other).get(f"/api/v1/orders/{order_id}/")
         assert resp2.status_code == 404
 
@@ -146,10 +147,10 @@ class TestAssignment:
         client = auth_client(admin_user)
         created = _create_order(client, cutting=cutting_user, operator=operator_user)
         order_id = created.data["id"]
-        new_cutter = User.objects.create_user(
+        new_cutter = grant_role(User.objects.create_user(
             username="cutter2", password="x", employee_code="CUT-002",
-            full_name="Cutter Two", role=Role.CUTTING_MAN,
-        )
+            full_name="Cutter Two",
+        ), "CUTTING_MAN")
         resp = client.patch(
             f"/api/v1/orders/{order_id}/assign/",
             {"department": Department.CUTTING, "employee_id": str(new_cutter.pk)},
@@ -169,10 +170,10 @@ class TestAssignment:
         client = auth_client(admin_user)
         created = _create_order(client, cutting=cutting_user, operator=operator_user)
         order_id = created.data["id"]
-        inactive = User.objects.create_user(
+        inactive = grant_role(User.objects.create_user(
             username="cutter3", password="x", employee_code="CUT-003",
-            full_name="Cutter Three", role=Role.CUTTING_MAN, is_active=False,
-        )
+            full_name="Cutter Three", is_active=False,
+        ), "CUTTING_MAN")
         resp = client.patch(
             f"/api/v1/orders/{order_id}/assign/",
             {"department": Department.CUTTING, "employee_id": str(inactive.pk)},
@@ -216,10 +217,10 @@ class TestAssignment:
         created = _create_order(client, cutting=cutting_user, operator=operator_user)
         order_id = created.data["id"]
         before = Order.objects.get(pk=order_id).generated_image.name
-        new_cutter = User.objects.create_user(
+        new_cutter = grant_role(User.objects.create_user(
             username="cutter9", password="x", employee_code="CUT-009",
-            full_name="Cutter Nine", role=Role.CUTTING_MAN,
-        )
+            full_name="Cutter Nine",
+        ), "CUTTING_MAN")
         client.patch(
             f"/api/v1/orders/{order_id}/assign/",
             {"department": Department.CUTTING, "employee_id": str(new_cutter.pk)},
@@ -291,10 +292,10 @@ class TestOrderImageAccess:
 
     def test_unassigned_employee_cannot_access_images(self, admin_user, cutting_user, operator_user):
         order_id = self._new_order(admin_user, cutting_user, operator_user)
-        outsider = User.objects.create_user(
+        outsider = grant_role(User.objects.create_user(
             username="outsider", password="x", employee_code="CUT-800",
-            full_name="Outsider", role=Role.CUTTING_MAN,
-        )
+            full_name="Outsider",
+        ), "CUTTING_MAN")
         for path in ("original-image", "generated-image"):
             resp = auth_client(outsider).get(f"/api/v1/orders/{order_id}/{path}/")
             assert resp.status_code == 404

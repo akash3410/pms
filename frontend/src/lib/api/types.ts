@@ -18,7 +18,6 @@ export type ProductionStatus = "PENDING" | "COMPLETED"
 export type OverallStatus = "PENDING" | "IN_PROGRESS" | "COMPLETED"
 export type PeriodType = "DAILY" | "WEEKLY" | "MONTHLY"
 export type NoteDepartment = "GENERAL" | DepartmentCode
-export type LegacyRole = "ADMIN" | "CUTTING_MAN" | "OPERATOR"
 
 /** Mirror of `apps.rbac.constants.SCOPE_TYPES`. */
 export type ScopeType =
@@ -96,5 +95,12 @@ export interface UserRef {
   id: string
   full_name: string
   employee_code: string
-  role: LegacyRole
+  /**
+   * Deprecated, read-only value derived from active system roles. `null` when
+   * the account has no system role, several system roles, or only custom ones.
+   * Never use it for authorization.
+   */
+  role: string | null
+  /** Every active Dynamic Role code. */
+  roles: string[]
 }
