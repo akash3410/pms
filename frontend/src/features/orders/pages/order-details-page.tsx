@@ -54,8 +54,16 @@ import {
   StatusHistoryTable,
 } from "@/features/orders/components/order-activity"
 import { StatusUpdateDialog } from "@/features/orders/components/status-dialog"
-import { useOrder, useUpdateOrder } from "@/features/orders/hooks"
-import type { Order } from "@/features/orders/types"
+import {
+  useAddOrderImages,
+  useOrder,
+  useUpdateOrder,
+} from "@/features/orders/hooks"
+import {
+  downloadAllSequential,
+  type DownloadItem,
+} from "@/features/orders/downloads"
+import type { Order, OrderImage } from "@/features/orders/types"
 import { useSession } from "@/features/auth/session"
 import { downloadMedia } from "@/lib/api/client"
 import { formatDateTime, humanize } from "@/lib/format"
@@ -124,6 +132,58 @@ function DownloadImageButton({
   )
 }
 
+/**
+ * Saves every generated image of an order as a separate file.
+ *
+ * Downloads are sequential (browsers throttle bursts), progress is shown, and
+ * failures are reported per file instead of aborting the whole run.
+ */
+function DownloadAllButton({ items }: { items: DownloadItem[] }) {
+  const [progress, setProgress] = React.useState<{ done: number; total: number } | null>(
+    null,
+  )
+
+  const onClick = async () => {
+    if (items.length === 0) return
+    setProgress({ done: 0, total: items.length })
+    try {
+      const result = await downloadAllSequential(items, {
+        onProgress: (done, total) => setProgress({ done, total }),
+      })
+      if (result.failures.length === 0) {
+        toast.success(`${result.succeeded} image(s) downloaded.`)
+      } else {
+        toast.error(
+          `${result.succeeded} downloaded, ${result.failures.length} failed: ` +
+            result.failures.map((failure) => failure.filename).join(", "),
+        )
+      }
+    } finally {
+      setProgress(null)
+    }
+  }
+
+  return (
+    <Button
+      size="sm"
+      onClick={() => void onClick()}
+      disabled={items.length === 0 || progress !== null}
+    >
+      {progress ? (
+        <>
+          <Loader2 className="size-4 animate-spin" />
+          Downloading {progress.done}/{progress.total}…
+        </>
+      ) : (
+        <>
+          <Download className="size-4" />
+          Download all
+        </>
+      )}
+    </Button>
+  )
+}
+
 const editSchema = z.object({
   order_number: z
     .string()
@@ -144,8 +204,11 @@ function EditOrderDialog({
   onOpenChange: (open: boolean) => void
 }) {
   const mutation = useUpdateOrder(order.id)
+  const addImages = useAddOrderImages(order.id)
   const [file, setFile] = React.useState<File | null>(null)
+  const [extraFiles, setExtraFiles] = React.useState<File[]>([])
   const [error, setError] = React.useState<string | null>(null)
+  const pending = mutation.isPending || addImages.isPending
   const form = useForm<EditValues>({
     resolver: zodResolver(editSchema),
     defaultValues: { order_number: order.order_number },
@@ -155,6 +218,7 @@ function EditOrderDialog({
     if (open) {
       form.reset({ order_number: order.order_number })
       setFile(null)
+      setExtraFiles([])
       setError(null)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -172,12 +236,25 @@ function EditOrderDialog({
         return
       }
     }
+    for (const candidate of extraFiles) {
+      if (!ACCEPTED_TYPES.includes(candidate.type)) {
+        setError("Choose JPG, PNG or WebP images only.")
+        return
+      }
+      if (candidate.size > MAX_IMAGE_BYTES) {
+        setError("Each image must be 10 MB or smaller.")
+        return
+      }
+    }
     try {
       await mutation.mutateAsync({
         order_number: values.order_number,
         ...(file ? { original_image: file } : {}),
       })
-      toast.success("Order updated.")
+      if (extraFiles.length > 0) {
+        await addImages.mutateAsync(extraFiles)
+      }
+      toast.success(extraFiles.length > 0 ? "Order and images updated." : "Order updated.")
       onOpenChange(false)
     } catch (caught) {
       const apiError = normalizeError(caught)
@@ -191,13 +268,14 @@ function EditOrderDialog({
   })
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !mutation.isPending && onOpenChange(next)}>
+    <Dialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>Edit order</DialogTitle>
           <DialogDescription>
-            Replacing the original regenerates the order-card image from the new
-            upload. Statuses are never edited here.
+            Replacing the first image regenerates its card; adding images extends
+            this same order and never creates another one. Statuses are never edited
+            here.
           </DialogDescription>
         </DialogHeader>
 
@@ -219,7 +297,7 @@ function EditOrderDialog({
 
           <FormField
             id="edit_original_image"
-            label="Replace original image"
+            label="Replace first image"
             description="Optional. JPG, PNG or WebP up to 10 MB."
           >
             <Input
@@ -230,17 +308,31 @@ function EditOrderDialog({
             />
           </FormField>
 
+          <FormField
+            id="edit_add_images"
+            label="Add images to this order"
+            description="Optional. Each new image is generated for this same order."
+          >
+            <Input
+              id="edit_add_images"
+              type="file"
+              multiple
+              accept={ACCEPTED_TYPES.join(",")}
+              onChange={(event) => setExtraFiles(Array.from(event.target.files ?? []))}
+            />
+          </FormField>
+
           <DialogFooter>
             <Button
               type="button"
               variant="outline"
               onClick={() => onOpenChange(false)}
-              disabled={mutation.isPending}
+              disabled={pending}
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={mutation.isPending}>
-              {mutation.isPending ? "Saving…" : "Save changes"}
+            <Button type="submit" disabled={pending}>
+              {pending ? "Saving…" : "Save changes"}
             </Button>
           </DialogFooter>
         </form>
@@ -313,6 +405,31 @@ export function OrderDetailsPage() {
 
   const canViewNotes = can("orders.view_notes")
 
+  // Authoritative list (one row for a separate order, many for a combined one).
+  // Historical rows without an OrderImage entry fall back to the legacy URLs.
+  const images: OrderImage[] =
+    order.images && order.images.length > 0
+      ? order.images
+      : order.original_image
+        ? [
+            {
+              id: "legacy",
+              position: 0,
+              original_filename: "",
+              original_image: order.original_image,
+              generated_image: order.generated_image,
+              created_at: order.created_at,
+            },
+          ]
+        : []
+
+  const generatedDownloads: DownloadItem[] = images
+    .filter((image) => image.generated_image)
+    .map((image) => ({
+      url: image.generated_image as string,
+      filename: `${order.order_number}-${image.position + 1}-generated`,
+    }))
+
   return (
     <div className="space-y-5">
       <PageHeader
@@ -361,57 +478,74 @@ export function OrderDetailsPage() {
         </Badge>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-[1.2fr_1fr]">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <ImageIcon className="size-4 text-muted-foreground" />
-              Original order card
-            </CardTitle>
-            <CardDescription>
-              Served through a permission-checked endpoint — never a public URL.
-            </CardDescription>
-            <CardAction>
-              <DownloadImageButton
-                src={order.original_image}
-                baseName={`${order.order_number}-original`}
-              />
-            </CardAction>
-          </CardHeader>
-          <CardContent>
-            <AuthenticatedImage
-              src={order.original_image}
-              alt={`Original order card for ${order.order_number}`}
-              wrapperClassName="aspect-[4/3] w-full"
-            />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <ImageIcon className="size-4 text-muted-foreground" />
-              Generated order card
-            </CardTitle>
-            <CardDescription>
-              Regenerated by the server whenever an assignment changes.
-            </CardDescription>
-            <CardAction>
-              <DownloadImageButton
-                src={order.generated_image}
-                baseName={`${order.order_number}-generated`}
-              />
-            </CardAction>
-          </CardHeader>
-          <CardContent>
-            <AuthenticatedImage
-              src={order.generated_image}
-              alt={`Generated order card for ${order.order_number}`}
-              wrapperClassName="aspect-[4/3] w-full"
-            />
-          </CardContent>
-        </Card>
-      </div>
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <ImageIcon className="size-4 text-muted-foreground" />
+            Order images
+            <Badge variant="outline">{images.length}</Badge>
+          </CardTitle>
+          <CardDescription>
+            {images.length > 1
+              ? "All images belong to this one order and share its number and assignments. Each generated card is downloadable on its own."
+              : "Served through permission-checked endpoints — never public URLs."}
+          </CardDescription>
+          <CardAction>
+            <DownloadAllButton items={generatedDownloads} />
+          </CardAction>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {images.length === 0 ? (
+            <p className="text-sm text-muted-foreground">This order has no images.</p>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2">
+              {images.map((image) => (
+                <div
+                  key={image.id}
+                  className="space-y-2 rounded-lg border border-border p-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="truncate text-xs font-medium text-muted-foreground">
+                      Image {image.position + 1}
+                      {image.original_filename ? ` · ${image.original_filename}` : ""}
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <AuthenticatedImage
+                        src={image.original_image}
+                        alt={`Original image ${image.position + 1} for ${order.order_number}`}
+                        wrapperClassName="aspect-[4/3] w-full"
+                      />
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs text-muted-foreground">Original</span>
+                        <DownloadImageButton
+                          src={image.original_image}
+                          baseName={`${order.order_number}-${image.position + 1}-original`}
+                        />
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <AuthenticatedImage
+                        src={image.generated_image}
+                        alt={`Generated image ${image.position + 1} for ${order.order_number}`}
+                        wrapperClassName="aspect-[4/3] w-full"
+                      />
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs text-muted-foreground">Generated</span>
+                        <DownloadImageButton
+                          src={image.generated_image}
+                          baseName={`${order.order_number}-${image.position + 1}-generated`}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>

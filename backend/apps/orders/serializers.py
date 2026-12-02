@@ -6,10 +6,10 @@ from rest_framework.reverse import reverse
 
 from apps.accounts.models import User
 from apps.accounts.role_compat import active_role_codes, legacy_role_code
-from common.enums import Department
+from common.enums import Department, ProductionStatus
 from common.utils.file_validation import validate_image_file
 
-from .models import AssignmentHistory, Order
+from .models import AssignmentHistory, Order, OrderImage
 from .services import resolve_assignee
 
 # ``order_number`` is the human-facing business identifier. The allowed format
@@ -28,6 +28,11 @@ _ORDER_NUMBER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _-]*$")
 _ORDER_NUMBER_MAX_LEN = 64
 
 
+#: Upper bound on images in one combined-order create request. Each image is
+#: decoded synchronously, so the batch stays bounded.
+MAX_COMBINED_IMAGES = 20
+
+
 def _validate_order_number_format(value: str) -> str:
     value = (value or "").strip()
     if not value:
@@ -42,6 +47,34 @@ def _validate_order_number_format(value: str) -> str:
             "and underscores (no path separators)."
         )
     return value
+
+
+def _validate_unique_order_number(value: str, instance: Order | None = None) -> str:
+    value = _validate_order_number_format(value)
+    qs = Order.objects.filter(order_number=value)
+    if instance is not None:
+        qs = qs.exclude(pk=instance.pk)
+    if qs.exists():
+        raise serializers.ValidationError("An order with this number already exists.")
+    return value
+
+
+def _resolve_assignee_field(value, department, field_name):
+    """Resolve an assignee UUID, re-keying service errors onto one field."""
+    from common.exceptions import BusinessRuleError
+
+    try:
+        return resolve_assignee(value, department)
+    except BusinessRuleError as exc:
+        detail = exc.detail
+        message = (
+            detail.get("employee")
+            or detail.get("department")
+            or "Invalid assignment."
+            if isinstance(detail, dict)
+            else str(detail)
+        )
+        raise serializers.ValidationError({field_name: message}) from None
 
 
 class UserRefSerializer(serializers.ModelSerializer):
@@ -66,12 +99,46 @@ class UserRefSerializer(serializers.ModelSerializer):
         return sorted(active_role_codes(obj))
 
 
+class OrderImageSerializer(serializers.ModelSerializer):
+    """One image of an order, with authenticated (not public) URLs."""
+
+    original_image = serializers.SerializerMethodField()
+    generated_image = serializers.SerializerMethodField()
+
+    class Meta:
+        model = OrderImage
+        fields = [
+            "id",
+            "position",
+            "original_filename",
+            "original_image",
+            "generated_image",
+            "created_at",
+        ]
+        read_only_fields = fields
+
+    def _url(self, obj, kind):
+        return reverse(
+            f"v1:order-image-{kind}",
+            args=[obj.order_id, obj.pk],
+            request=self.context.get("request"),
+        )
+
+    def get_original_image(self, obj) -> str | None:
+        return self._url(obj, "original") if obj.original_image else None
+
+    def get_generated_image(self, obj) -> str | None:
+        return self._url(obj, "generated") if obj.generated_image else None
+
+
 class OrderSerializer(serializers.ModelSerializer):
     """Read representation of an order.
 
-    ``original_image`` / ``generated_image`` are returned as URLs to the
-    authenticated, object-scoped media endpoints — never as raw ``/media/``
-    paths, which are not served publicly.
+    ``images`` is the authoritative list (one row for a separate order, several
+    for a combined order). ``original_image`` / ``generated_image`` keep their
+    historical meaning — the first image — for existing consumers, and remain
+    populated only for single-image orders. All values are URLs to
+    authenticated, object-scoped endpoints, never public ``/media/`` paths.
     """
 
     cutting_man = UserRefSerializer(read_only=True)
@@ -79,6 +146,8 @@ class OrderSerializer(serializers.ModelSerializer):
     created_by = UserRefSerializer(read_only=True)
     original_image = serializers.SerializerMethodField()
     generated_image = serializers.SerializerMethodField()
+    images = OrderImageSerializer(many=True, read_only=True)
+    image_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
@@ -87,6 +156,8 @@ class OrderSerializer(serializers.ModelSerializer):
             "order_number",
             "original_image",
             "generated_image",
+            "images",
+            "image_count",
             "cutting_man",
             "operator",
             "cutting_status",
@@ -98,16 +169,37 @@ class OrderSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = fields
 
+    @staticmethod
+    def _primary_image(obj):
+        # Prefetched ``images`` are already ordered by position.
+        images = list(obj.images.all())
+        return images[0] if images else None
+
     def _image_url(self, obj, url_name):
         return reverse(
             f"v1:order-{url_name}", args=[obj.pk], request=self.context.get("request")
         )
 
+    def _image_ref_url(self, obj, image, kind) -> str:
+        if image is not None and getattr(image, f"{kind}_image"):
+            return reverse(
+                f"v1:order-image-{kind}",
+                args=[obj.pk, image.pk],
+                request=self.context.get("request"),
+            )
+        # Historical row without an OrderImage row: use the legacy endpoint.
+        if getattr(obj, f"{kind}_image"):
+            return self._image_url(obj, f"{kind}-image")
+        return None
+
     def get_original_image(self, obj) -> str | None:
-        return self._image_url(obj, "original-image") if obj.original_image else None
+        return self._image_ref_url(obj, self._primary_image(obj), "original")
 
     def get_generated_image(self, obj) -> str | None:
-        return self._image_url(obj, "generated-image") if obj.generated_image else None
+        return self._image_ref_url(obj, self._primary_image(obj), "generated")
+
+    def get_image_count(self, obj) -> int:
+        return len(obj.images.all())
 
 
 class OrderCreateSerializer(serializers.Serializer):
@@ -123,35 +215,105 @@ class OrderCreateSerializer(serializers.Serializer):
         return value
 
     def validate_order_number(self, value: str) -> str:
-        value = _validate_order_number_format(value)
-        if Order.objects.filter(order_number=value).exists():
-            raise serializers.ValidationError("An order with this number already exists.")
-        return value
+        return _validate_unique_order_number(value)
 
     def validate(self, attrs):
-        cutting = self._resolve(attrs["cutting_man"], Department.CUTTING, "cutting_man")
-        operator = self._resolve(attrs["operator"], Department.OPERATOR, "operator")
-        attrs["cutting_man"] = cutting
-        attrs["operator"] = operator
+        attrs["cutting_man"] = _resolve_assignee_field(
+            attrs["cutting_man"], Department.CUTTING, "cutting_man"
+        )
+        attrs["operator"] = _resolve_assignee_field(
+            attrs["operator"], Department.OPERATOR, "operator"
+        )
         return attrs
 
-    @staticmethod
-    def _resolve(value, department, field_name):
-        from common.exceptions import BusinessRuleError
 
-        try:
-            return resolve_assignee(value, department)
-        except BusinessRuleError as exc:
-            # Re-key the service error onto the specific field.
-            detail = exc.detail
-            message = (
-                detail.get("employee")
-                or detail.get("department")
-                or "Invalid assignment."
-                if isinstance(detail, dict)
-                else str(detail)
-            )
-            raise serializers.ValidationError({field_name: message}) from None
+class CombinedOrderCreateSerializer(serializers.Serializer):
+    """Admin input for ONE order owning several images (multipart).
+
+    Every image shares the submitted order number and the two assignees. Each
+    upload is validated with the same rules as a single-image create, and the
+    batch size is bounded because images are processed synchronously.
+    """
+
+    order_number = serializers.CharField(max_length=64)
+    images = serializers.ListField(
+        child=serializers.ImageField(),
+        allow_empty=False,
+        max_length=MAX_COMBINED_IMAGES,
+    )
+    cutting_man = serializers.UUIDField()
+    operator = serializers.UUIDField()
+
+    def validate_images(self, value):
+        for upload in value:
+            validate_image_file(upload)
+        return value
+
+    def validate_order_number(self, value: str) -> str:
+        return _validate_unique_order_number(value)
+
+    def validate(self, attrs):
+        attrs["cutting_man"] = _resolve_assignee_field(
+            attrs["cutting_man"], Department.CUTTING, "cutting_man"
+        )
+        attrs["operator"] = _resolve_assignee_field(
+            attrs["operator"], Department.OPERATOR, "operator"
+        )
+        return attrs
+
+
+class OrderImagesAddSerializer(serializers.Serializer):
+    """Admin input to append images to an existing order (multipart)."""
+
+    images = serializers.ListField(
+        child=serializers.ImageField(),
+        allow_empty=False,
+        max_length=MAX_COMBINED_IMAGES,
+    )
+
+    def validate_images(self, value):
+        for upload in value:
+            validate_image_file(upload)
+        return value
+
+
+class OrderImageUpdateSerializer(serializers.Serializer):
+    """Admin input to replace one image's original (multipart)."""
+
+    original_image = serializers.ImageField()
+
+    def validate_original_image(self, value):
+        validate_image_file(value)
+        return value
+
+
+class OrderPreviewSerializer(serializers.Serializer):
+    """Input for a generated-card preview. Creates nothing.
+
+    The order number is format-checked but not uniqueness-checked: a preview is
+    shown before the order exists, so an already-used number must not block it.
+    """
+
+    order_number = serializers.CharField(max_length=64)
+    original_image = serializers.ImageField()
+    cutting_man = serializers.UUIDField()
+    operator = serializers.UUIDField()
+
+    def validate_original_image(self, value):
+        validate_image_file(value)
+        return value
+
+    def validate_order_number(self, value: str) -> str:
+        return _validate_order_number_format(value)
+
+    def validate(self, attrs):
+        attrs["cutting_man"] = _resolve_assignee_field(
+            attrs["cutting_man"], Department.CUTTING, "cutting_man"
+        )
+        attrs["operator"] = _resolve_assignee_field(
+            attrs["operator"], Department.OPERATOR, "operator"
+        )
+        return attrs
 
 
 class OrderUpdateSerializer(serializers.ModelSerializer):
@@ -169,13 +331,107 @@ class OrderUpdateSerializer(serializers.ModelSerializer):
         return value
 
     def validate_order_number(self, value: str) -> str:
-        value = _validate_order_number_format(value)
-        qs = Order.objects.filter(order_number=value)
-        if self.instance:
-            qs = qs.exclude(pk=self.instance.pk)
-        if qs.exists():
-            raise serializers.ValidationError("An order with this number already exists.")
-        return value
+        return _validate_unique_order_number(value, self.instance)
+
+
+#: Upper bound on explicitly selected ids in one request. Larger selections
+#: must use ``mode="matching"`` so the server resolves them in SQL instead of
+#: receiving a giant id list.
+MAX_SELECTION_IDS = 1000
+
+
+#: Upper bound on orders a single bulk action may touch. A larger selection
+#: must be narrowed with filters; a synchronous request is not the place to
+#: update an unbounded number of rows.
+MAX_BULK_STATUS_ORDERS = 1000
+
+
+class SelectionInputSerializer(serializers.Serializer):
+    """Validated, deduplicated multi-order selection input.
+
+    ``mode="ids"`` is an explicit set of order ids. ``mode="matching"`` is
+    every order matching the caller's filters, minus ``excluded_ids`` — the
+    scalable "select all matching orders" strategy that never sends thousands
+    of ids over the wire.
+    """
+
+    mode = serializers.ChoiceField(choices=["ids", "matching"], default="ids")
+    ids = serializers.ListField(
+        child=serializers.UUIDField(),
+        required=False,
+        max_length=MAX_SELECTION_IDS,
+    )
+    excluded_ids = serializers.ListField(
+        child=serializers.UUIDField(),
+        required=False,
+        max_length=MAX_SELECTION_IDS,
+    )
+
+    def validate_ids(self, value):
+        # Preserve request order but count each order at most once.
+        return list(dict.fromkeys(value))
+
+    def validate_excluded_ids(self, value):
+        return list(dict.fromkeys(value))
+
+
+class OrderSelectionRequestSerializer(SelectionInputSerializer):
+    """Input for resolving a multi-order selection (counts only by default)."""
+
+    include_ids = serializers.BooleanField(required=False, default=False)
+
+
+class OrderSelectionSerializer(serializers.Serializer):
+    """Authoritative result of resolving a selection.
+
+    ``count`` is always computed by the server. ``ids`` is a bounded preview
+    (only present when ``include_ids`` is requested) — future bulk actions are
+    expected to resolve their own queryset from the same input instead of
+    reading this list back.
+    """
+
+    mode = serializers.ChoiceField(choices=["ids", "matching"])
+    count = serializers.IntegerField()
+    ids = serializers.ListField(child=serializers.CharField(), required=False)
+    rejected_ids = serializers.ListField(child=serializers.CharField(), required=False)
+    truncated = serializers.BooleanField()
+
+
+class OrderBulkStatusSerializer(serializers.Serializer):
+    """Input for updating one department's status on many orders at once.
+
+    The selection is resolved server-side against the caller's access scope, so
+    only orders they can see are considered; per-order authorization (assignee
+    or department membership) is still enforced by the status service.
+    """
+
+    selection = SelectionInputSerializer()
+    department = serializers.ChoiceField(choices=Department.choices)
+    status = serializers.ChoiceField(choices=ProductionStatus.choices)
+    note = serializers.CharField(required=False, allow_blank=True, max_length=1000)
+
+
+class OrderBulkStatusFailureSerializer(serializers.Serializer):
+    """One order a bulk status update skipped, with the reason."""
+
+    order_id = serializers.CharField()
+    detail = serializers.CharField()
+
+
+class OrderBulkStatusResultSerializer(serializers.Serializer):
+    """Outcome of a bulk status update.
+
+    ``updated`` counts genuine transitions; ``unchanged`` counts orders already
+    at the requested status (accepted no-ops); ``skipped`` counts orders the
+    caller could not act on (never silently ignored). ``failures`` is a bounded
+    preview of the skipped orders, ordered by id.
+    """
+
+    total = serializers.IntegerField()
+    updated = serializers.IntegerField()
+    unchanged = serializers.IntegerField()
+    skipped = serializers.IntegerField()
+    failures = OrderBulkStatusFailureSerializer(many=True)
 
 
 class AssignmentSerializer(serializers.Serializer):

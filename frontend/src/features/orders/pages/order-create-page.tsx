@@ -1,5 +1,13 @@
 import { zodResolver } from "@hookform/resolvers/zod"
-import { AlertCircle, ImagePlus, Loader2, UploadCloud, X } from "lucide-react"
+import {
+  AlertCircle,
+  ImagePlus,
+  Images,
+  Layers,
+  Loader2,
+  UploadCloud,
+  X,
+} from "lucide-react"
 import * as React from "react"
 import { Controller, useForm } from "react-hook-form"
 import { Link, useNavigate } from "react-router-dom"
@@ -11,23 +19,47 @@ import { PageHeader } from "@/components/layout/page-header"
 import { FormField, FormGrid } from "@/components/shared/form-field"
 import { Alert, AlertDescription } from "@/components/ui/misc"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card"
 import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { useAssigneeOptions, useCreateOrder } from "@/features/orders/hooks"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import {
+  ACCEPTED_IMAGE_TYPES,
+  MAX_BATCH_IMAGES,
+  ORDER_NUMBER_MAX_LENGTH,
+  ORDER_NUMBER_PATTERN,
+  draftOrderNumber,
+  imageFileError,
+  validateBatchOrderNumbers,
+} from "@/features/orders/batch"
+import {
+  useAssigneeOptions,
+  useCreateCombinedOrder,
+  useCreateOrder,
+  useGeneratedPreview,
+} from "@/features/orders/hooks"
 import { normalizeError } from "@/lib/api/errors"
-
-/** Mirrors the backend's order-number contract (`apps/orders/serializers.py`). */
-const ORDER_NUMBER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 _-]*$/
-const MAX_IMAGE_BYTES = 10 * 1024 * 1024
-const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp"]
 
 const schema = z.object({
   order_number: z
     .string()
     .trim()
     .min(1, "Order number is required.")
-    .max(64, "Order number must be at most 64 characters.")
+    .max(
+      ORDER_NUMBER_MAX_LENGTH,
+      `Order number must be at most ${ORDER_NUMBER_MAX_LENGTH} characters.`,
+    )
     .regex(
       ORDER_NUMBER_PATTERN,
       "Use letters, digits, spaces, hyphens or underscores, starting with a letter or digit.",
@@ -38,14 +70,131 @@ const schema = z.object({
 
 type FormValues = z.infer<typeof schema>
 
+/** Both modes are first-class; neither replaces the other. */
+type CreationMode = "separate" | "combined"
+
+interface DraftImage {
+  id: string
+  file: File
+}
+
+interface DraftFailure {
+  number: string
+  message: string
+}
+
+const isSameFile = (a: File, b: File) =>
+  a.name === b.name && a.size === b.size && a.lastModified === b.lastModified
+
+/** Saves a locally created blob URL (server preview) without another request. */
+function downloadBlobUrl(url: string, filename: string) {
+  const anchor = document.createElement("a")
+  anchor.href = url
+  anchor.download = filename
+  anchor.rel = "noopener"
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+}
+
+/**
+ * One image's server-rendered preview inside the creation form.
+ *
+ * Rendering happens on the server with the same renderer used at submit time, so
+ * the admin sees exactly what will be generated. Nothing is saved; the object URL
+ * is revoked when the preview changes or the component unmounts.
+ */
+function GeneratedPreview({
+  file,
+  orderNumber,
+  cuttingMan,
+  operator,
+  filename,
+}: {
+  file: File
+  orderNumber: string
+  cuttingMan: string
+  operator: string
+  filename: string
+}) {
+  const ready = Boolean(orderNumber.trim() && cuttingMan && operator)
+  const preview = useGeneratedPreview(
+    ready ? { order_number: orderNumber.trim(), original_image: file, cutting_man: cuttingMan, operator } : null,
+  )
+  const url = preview.data
+
+  React.useEffect(() => {
+    if (!url) return
+    return () => URL.revokeObjectURL(url)
+  }, [url])
+
+  return (
+    <div className="space-y-1">
+      <div className="relative flex aspect-[4/3] items-center justify-center overflow-hidden rounded-md border border-border bg-muted/40">
+        {preview.isPending && ready ? (
+          <div className="flex flex-col items-center gap-1 text-xs text-muted-foreground">
+            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+            Generating preview…
+          </div>
+        ) : null}
+
+        {preview.isError && ready ? (
+          <div
+            role="alert"
+            className="flex flex-col items-center gap-1 p-2 text-center text-xs text-destructive"
+          >
+            <AlertCircle className="size-4" aria-hidden="true" />
+            {normalizeError(preview.error).detail}
+          </div>
+        ) : null}
+
+        {url ? (
+          <img
+            src={url}
+            alt={`Generated preview for ${filename}`}
+            className="h-full w-full object-contain"
+          />
+        ) : null}
+
+        {!ready && !url ? (
+          <p className="p-2 text-center text-xs text-muted-foreground">
+            Enter the order number and both assignees to preview the card.
+          </p>
+        ) : null}
+      </div>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-muted-foreground">Generated</span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-6 px-1.5 text-xs"
+          disabled={!url}
+          onClick={() => url && downloadBlobUrl(url, `${filename}-generated.png`)}
+        >
+          Download
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 export function OrderCreatePage() {
   const navigate = useNavigate()
   const createOrder = useCreateOrder()
-  const [file, setFile] = React.useState<File | null>(null)
-  const [previewUrl, setPreviewUrl] = React.useState<string | null>(null)
-  const [fileError, setFileError] = React.useState<string | null>(null)
+  const createCombinedOrder = useCreateCombinedOrder()
+  const [mode, setMode] = React.useState<CreationMode>("separate")
+  const [drafts, setDrafts] = React.useState<DraftImage[]>([])
+  const [previews, setPreviews] = React.useState<Record<string, string>>({})
+  // Numbers the user edited (or that a failed attempt pinned) win over the
+  // value derived from the base order number and the image's position.
+  const [numberOverrides, setNumberOverrides] = React.useState<Record<string, string>>({})
+  const [numberErrors, setNumberErrors] = React.useState<Record<string, string>>({})
+  const [fileErrors, setFileErrors] = React.useState<string[]>([])
+  const [failures, setFailures] = React.useState<DraftFailure[]>([])
   const [formError, setFormError] = React.useState<string | null>(null)
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({})
+  const [progress, setProgress] = React.useState<{ done: number; total: number } | null>(null)
   const inputRef = React.useRef<HTMLInputElement>(null)
 
   const cuttingOptions = useAssigneeOptions("CUTTING")
@@ -55,55 +204,186 @@ export function OrderCreatePage() {
     resolver: zodResolver(schema),
     defaultValues: { order_number: "", cutting_man: "", operator: "" },
   })
+  const baseNumber = form.watch("order_number") ?? ""
+  const cuttingMan = form.watch("cutting_man") ?? ""
+  const operator = form.watch("operator") ?? ""
 
   // Object URLs must be revoked to avoid leaking memory between selections.
   React.useEffect(() => {
-    if (!file) {
-      setPreviewUrl(null)
-      return
+    const next: Record<string, string> = {}
+    for (const draft of drafts) next[draft.id] = URL.createObjectURL(draft.file)
+    setPreviews(next)
+    return () => {
+      for (const url of Object.values(next)) URL.revokeObjectURL(url)
     }
-    const url = URL.createObjectURL(file)
-    setPreviewUrl(url)
-    return () => URL.revokeObjectURL(url)
-  }, [file])
+  }, [drafts])
 
-  const selectFile = (candidate: File | null) => {
-    setFileError(null)
-    if (!candidate) {
-      setFile(null)
-      return
+  const addFiles = (incoming: File[]) => {
+    setFailures([])
+    const errors: string[] = []
+    const accepted: DraftImage[] = []
+    let overLimit = 0
+
+    for (const candidate of incoming) {
+      if (
+        drafts.some((draft) => isSameFile(draft.file, candidate)) ||
+        accepted.some((draft) => isSameFile(draft.file, candidate))
+      ) {
+        errors.push(`${candidate.name} is already in this batch.`)
+        continue
+      }
+      if (drafts.length + accepted.length >= MAX_BATCH_IMAGES) {
+        overLimit += 1
+        continue
+      }
+      const error = imageFileError(candidate)
+      if (error) {
+        errors.push(`${candidate.name}: ${error}`)
+        continue
+      }
+      accepted.push({ id: crypto.randomUUID(), file: candidate })
     }
-    if (!ACCEPTED_TYPES.includes(candidate.type)) {
-      setFileError("Choose a JPG, PNG or WebP image.")
-      return
+
+    if (overLimit > 0) {
+      errors.push(
+        `Only ${MAX_BATCH_IMAGES} images can be uploaded at a time; ${overLimit} file(s) were not added.`,
+      )
     }
-    if (candidate.size > MAX_IMAGE_BYTES) {
-      setFileError("The image must be 10 MB or smaller.")
-      return
+    setFileErrors(errors)
+    if (accepted.length > 0) {
+      setDrafts((previous) => [...previous, ...accepted])
+      setFormError(null)
     }
-    setFile(candidate)
+  }
+
+  const removeDraft = (id: string) => {
+    setDrafts((previous) => previous.filter((draft) => draft.id !== id))
+    setNumberOverrides((previous) => {
+      const next = { ...previous }
+      delete next[id]
+      return next
+    })
+    setNumberErrors((previous) => {
+      const next = { ...previous }
+      delete next[id]
+      return next
+    })
   }
 
   const onSubmit = form.handleSubmit(async (values) => {
     setFormError(null)
     setFieldErrors({})
-    if (!file) {
-      setFileError("Upload the original order-card image.")
+    setFailures([])
+    setFileErrors([])
+
+    if (drafts.length === 0) {
+      setFileErrors([
+        mode === "combined"
+          ? "Add at least one image for this order."
+          : "Add at least one order-card image.",
+      ])
       return
     }
-    try {
-      const order = await createOrder.mutateAsync({
-        order_number: values.order_number,
-        original_image: file,
-        cutting_man: values.cutting_man,
-        operator: values.operator,
-      })
-      toast.success(`Order ${order.order_number} created.`)
-      navigate(`/orders/${order.id}`, { replace: true })
-    } catch (error) {
-      const apiError = normalizeError(error)
-      setFormError(apiError.detail)
-      setFieldErrors(apiError.fieldErrors)
+
+    if (mode === "combined") {
+      // One number for the whole order: validate it exactly like a single order.
+      const issues = validateBatchOrderNumbers([values.order_number])
+      if (Object.keys(issues).length > 0) {
+        form.setError("order_number", { message: issues[0] })
+        return
+      }
+
+      setProgress({ done: 0, total: 1 })
+      try {
+        const order = await createCombinedOrder.mutateAsync({
+          order_number: values.order_number.trim(),
+          images: drafts.map((draft) => draft.file),
+          cutting_man: values.cutting_man,
+          operator: values.operator,
+        })
+        toast.success(
+          `Order ${order.order_number} created with ${drafts.length} image(s).`,
+        )
+        navigate(`/orders/${order.id}`, { replace: true })
+      } catch (error) {
+        const apiError = normalizeError(error)
+        setFormError(apiError.detail)
+        setFieldErrors(apiError.fieldErrors)
+      } finally {
+        setProgress(null)
+      }
+      return
+    }
+
+    const batchNumbers = drafts.map(
+      (draft, index) =>
+        (numberOverrides[draft.id] ?? draftOrderNumber(values.order_number, index)).trim(),
+    )
+    const issues = validateBatchOrderNumbers(batchNumbers)
+    if (Object.keys(issues).length > 0) {
+      setNumberErrors(
+        Object.fromEntries(drafts.map((draft, index) => [draft.id, issues[index] ?? ""])),
+      )
+      return
+    }
+    setNumberErrors({})
+
+    const created: { id: string; order_number: string }[] = []
+    const failed: { id: string; number: string; message: string }[] = []
+    let aborted = false
+
+    setProgress({ done: 0, total: drafts.length })
+    for (const [index, draft] of drafts.entries()) {
+      const orderNumber = batchNumbers[index] ?? ""
+      try {
+        const order = await createOrder.mutateAsync({
+          order_number: orderNumber,
+          original_image: draft.file,
+          cutting_man: values.cutting_man,
+          operator: values.operator,
+        })
+        created.push({ id: draft.id, order_number: order.order_number })
+      } catch (error) {
+        const apiError = normalizeError(error)
+        // Assignment errors are shared by the whole batch: stop instead of
+        // repeating the same failure once per image.
+        const sharedFields = Object.keys(apiError.fieldErrors).filter(
+          (field) => field !== "order_number" && field !== "original_image",
+        )
+        if (sharedFields.length > 0) {
+          setFormError(apiError.detail)
+          setFieldErrors(apiError.fieldErrors)
+          aborted = true
+          break
+        }
+        failed.push({ id: draft.id, number: orderNumber, message: apiError.detail })
+      }
+      setProgress({ done: index + 1, total: drafts.length })
+    }
+    setProgress(null)
+
+    if (!aborted && failed.length === 0) {
+      const only = created.length === 1 ? created[0] : undefined
+      toast.success(
+        only ? `Order ${only.order_number} created.` : `${created.length} orders created.`,
+      )
+      navigate(only ? `/orders/${only.id}` : "/orders", { replace: true })
+      return
+    }
+
+    // Keep only the images that still need an order, and pin their numbers so a
+    // retry does not collide with the orders that were just created.
+    const createdIds = new Set(created.map((order) => order.id))
+    setDrafts((previous) => previous.filter((draft) => !createdIds.has(draft.id)))
+    setNumberOverrides((previous) => {
+      const next = { ...previous }
+      for (const id of createdIds) delete next[id]
+      for (const failure of failed) next[failure.id] = failure.number
+      return next
+    })
+    setFailures(failed.map(({ number, message }) => ({ number, message })))
+    if (created.length > 0) {
+      toast.success(`${created.length} of ${drafts.length} orders created.`)
     }
   })
 
@@ -117,12 +397,23 @@ export function OrderCreatePage() {
     (operatorOptions.data?.length ?? 0) === 0
 
   const optionsUnavailable = cuttingOptions.isError || operatorOptions.isError
+  const submitting = progress !== null
+  const combined = mode === "combined"
+  const submitLabel = combined
+    ? `Create 1 order with ${drafts.length} image${drafts.length === 1 ? "" : "s"}`
+    : drafts.length > 1
+      ? `Create ${drafts.length} orders`
+      : "Create order"
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="New order"
-        description="Upload the original order card and assign one Cutting Man and one Operator. The generated card and all status fields are produced by the server."
+        description={
+          combined
+            ? "All selected images belong to ONE order: one order number, one Cutting Man, one Operator and one production lifecycle."
+            : "Each image becomes its own order with its own order number, assignments and production lifecycle."
+        }
         crumbs={[{ label: "Orders", to: "/orders" }, { label: "New" }]}
         actions={
           <Button variant="outline" asChild>
@@ -146,9 +437,69 @@ export function OrderCreatePage() {
         <div className="space-y-5">
           <Card>
             <CardHeader>
+              <CardTitle>Creation mode</CardTitle>
+              <CardDescription>
+                Both modes are supported. Separate Orders keeps the existing
+                one-image-per-order workflow.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-3 sm:grid-cols-2">
+              <button
+                type="button"
+                aria-pressed={!combined}
+                onClick={() => {
+                  setMode("separate")
+                  setFormError(null)
+                  setFieldErrors({})
+                }}
+                className={`rounded-lg border p-4 text-left transition-colors ${
+                  !combined
+                    ? "border-primary bg-primary/5 ring-1 ring-primary"
+                    : "border-border hover:bg-muted/50"
+                }`}
+              >
+                <span className="flex items-center gap-2 text-sm font-medium">
+                  <Images className="size-4" /> Separate Orders
+                </span>
+                <span className="mt-1 block text-xs text-muted-foreground">
+                  N images → N orders. Each gets its own number, assignments and
+                  status history.
+                </span>
+              </button>
+
+              <button
+                type="button"
+                aria-pressed={combined}
+                onClick={() => {
+                  setMode("combined")
+                  setNumberErrors({})
+                  setFormError(null)
+                  setFieldErrors({})
+                }}
+                className={`rounded-lg border p-4 text-left transition-colors ${
+                  combined
+                    ? "border-primary bg-primary/5 ring-1 ring-primary"
+                    : "border-border hover:bg-muted/50"
+                }`}
+              >
+                <span className="flex items-center gap-2 text-sm font-medium">
+                  <Layers className="size-4" /> Single Combined Order
+                </span>
+                <span className="mt-1 block text-xs text-muted-foreground">
+                  N images → 1 order. All images share one number, one assignment
+                  and one production lifecycle.
+                </span>
+              </button>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
               <CardTitle>Order details</CardTitle>
               <CardDescription>
-                The order number is the business identifier and must be unique.
+                {combined
+                  ? "One order number and one pair of assignees for every image in this order."
+                  : "The order number is the base for this batch and must be unique. With several images the first uses it as-is and the others get a numeric suffix."}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -197,7 +548,10 @@ export function OrderCreatePage() {
                         onValueChange={field.onChange}
                         disabled={cuttingOptions.isPending}
                       >
-                        <SelectTrigger id="cutting_man" aria-invalid={Boolean(form.formState.errors.cutting_man)}>
+                        <SelectTrigger
+                          id="cutting_man"
+                          aria-invalid={Boolean(form.formState.errors.cutting_man)}
+                        >
                           <SelectValue
                             placeholder={
                               cuttingOptions.isPending
@@ -239,7 +593,10 @@ export function OrderCreatePage() {
                         onValueChange={field.onChange}
                         disabled={operatorOptions.isPending}
                       >
-                        <SelectTrigger id="operator" aria-invalid={Boolean(form.formState.errors.operator)}>
+                        <SelectTrigger
+                          id="operator"
+                          aria-invalid={Boolean(form.formState.errors.operator)}
+                        >
                           <SelectValue
                             placeholder={
                               operatorOptions.isPending
@@ -281,10 +638,15 @@ export function OrderCreatePage() {
 
           <Card>
             <CardHeader>
-              <CardTitle>Original order card</CardTitle>
+              <CardTitle>
+                {combined ? "Images for this order" : "Original order cards"}
+              </CardTitle>
               <CardDescription>
-                JPG, PNG or WebP up to 10 MB. The server stores this untouched and
-                generates a separate card with the assignee names.
+                JPG, PNG or WebP up to 10 MB each, up to {MAX_BATCH_IMAGES} images per
+                submission.{" "}
+                {combined
+                  ? "Every image belongs to the same order and is stored untouched; the server generates a shared-numbered card for each one."
+                  : "Each image becomes a separate order and is stored untouched; the server generates a card with the assignee names for each one."}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
@@ -292,39 +654,16 @@ export function OrderCreatePage() {
                 onDragOver={(event) => event.preventDefault()}
                 onDrop={(event) => {
                   event.preventDefault()
-                  selectFile(event.dataTransfer.files[0] ?? null)
+                  addFiles(Array.from(event.dataTransfer.files))
                 }}
-                className="rounded-lg border border-dashed border-border bg-muted/30 p-6"
+                className="space-y-3 rounded-lg border border-dashed border-border bg-muted/30 p-4"
               >
-                {previewUrl ? (
-                  <div className="space-y-3">
-                    <img
-                      src={previewUrl}
-                      alt="Selected order card preview"
-                      className="mx-auto max-h-72 rounded-md border border-border object-contain"
-                    />
-                    <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-                      <span className="truncate">{file?.name}</span>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => {
-                          setFile(null)
-                          if (inputRef.current) inputRef.current.value = ""
-                        }}
-                      >
-                        <X className="size-3.5" />
-                        Remove
-                      </Button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex flex-col items-center gap-2 text-center">
+                {drafts.length === 0 ? (
+                  <div className="flex flex-col items-center gap-2 py-2 text-center">
                     <UploadCloud className="size-7 text-muted-foreground" aria-hidden="true" />
-                    <p className="text-sm font-medium">Drop the order card here</p>
+                    <p className="text-sm font-medium">Drop the order cards here</p>
                     <p className="text-xs text-muted-foreground">
-                      or choose a file from your device
+                      or choose one or more files from your device
                     </p>
                     <Button
                       type="button"
@@ -333,29 +672,160 @@ export function OrderCreatePage() {
                       onClick={() => inputRef.current?.click()}
                     >
                       <ImagePlus className="size-4" />
-                      Choose image
+                      Choose images
                     </Button>
+                  </div>
+                ) : (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {drafts.map((draft, index) => {
+                      const numberError = numberErrors[draft.id]
+                      return (
+                        <div
+                          key={draft.id}
+                          className="relative space-y-2 rounded-md border border-border bg-background p-2"
+                        >
+                          {combined ? (
+                            <div className="grid grid-cols-2 gap-2">
+                              <div className="space-y-1">
+                                <div className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-md border border-border bg-muted/40">
+                                  <img
+                                    src={previews[draft.id]}
+                                    alt={`Original preview ${index + 1}`}
+                                    className="h-full w-full object-contain"
+                                  />
+                                </div>
+                                <span className="block text-xs font-medium text-muted-foreground">
+                                  Original
+                                </span>
+                              </div>
+                              <GeneratedPreview
+                                file={draft.file}
+                                orderNumber={baseNumber}
+                                cuttingMan={cuttingMan}
+                                operator={operator}
+                                filename={`${baseNumber.trim() || "order"}-${index + 1}`}
+                              />
+                            </div>
+                          ) : (
+                            <img
+                              src={previews[draft.id]}
+                              alt={`Order card preview ${index + 1}`}
+                              className="mx-auto h-32 w-full rounded bg-muted/40 object-contain"
+                            />
+                          )}
+
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="truncate text-xs text-muted-foreground">
+                              {draft.file.name}
+                            </span>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              aria-label={`Remove ${draft.file.name}`}
+                              className="h-6 px-1.5"
+                              onClick={() => removeDraft(draft.id)}
+                            >
+                              <X className="size-3.5" />
+                            </Button>
+                          </div>
+
+                          {!combined ? (
+                            <div className="space-y-1">
+                              <Label htmlFor={`draft-number-${draft.id}`} className="text-xs">
+                                Order number
+                              </Label>
+                              <input
+                                id={`draft-number-${draft.id}`}
+                                value={
+                                  numberOverrides[draft.id] ??
+                                  draftOrderNumber(baseNumber, index)
+                                }
+                                onChange={(event) => {
+                                  const value = event.target.value
+                                  setNumberOverrides((previous) => ({
+                                    ...previous,
+                                    [draft.id]: value,
+                                  }))
+                                  setNumberErrors((previous) => {
+                                    if (!(draft.id in previous)) return previous
+                                    const next = { ...previous }
+                                    delete next[draft.id]
+                                    return next
+                                  })
+                                }}
+                                aria-invalid={Boolean(numberError)}
+                                className="flex h-8 w-full rounded-md border border-input bg-background px-2 py-1 text-xs shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/30 aria-invalid:border-destructive"
+                              />
+                              {numberError ? (
+                                <p
+                                  role="alert"
+                                  className="text-xs font-medium text-destructive"
+                                >
+                                  {numberError}
+                                </p>
+                              ) : null}
+                            </div>
+                          ) : (
+                            <p className="text-xs text-muted-foreground">
+                              Shares order number{" "}
+                              <span className="font-medium text-foreground">
+                                {baseNumber.trim() || "—"}
+                              </span>{" "}
+                              and the same assignments.
+                            </p>
+                          )}
+                        </div>
+                      )
+                    })}
                   </div>
                 )}
 
-                <div className="mt-3">
+                <div className={drafts.length === 0 ? "mt-3" : undefined}>
                   <Label htmlFor="original_image" className="sr-only">
-                    Original order image
+                    Original order images
                   </Label>
                   <input
                     ref={inputRef}
                     id="original_image"
                     type="file"
-                    accept={ACCEPTED_TYPES.join(",")}
-                    className="block w-full text-xs text-muted-foreground file:mr-3 file:rounded-md file:border-0 file:bg-secondary file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-secondary-foreground"
-                    onChange={(event) => selectFile(event.target.files?.[0] ?? null)}
+                    multiple
+                    accept={ACCEPTED_IMAGE_TYPES.join(",")}
+                    className="block w-full text-xs text-muted-foreground file:mr-3 file:rounded-md file:border-0 file:bg-secondary file:px-3 file:py-1.5 file:text-xs file:text-secondary-foreground"
+                    onChange={(event) => {
+                      addFiles(Array.from(event.target.files ?? []))
+                      // Allow re-adding the same file after removing it.
+                      event.target.value = ""
+                    }}
                   />
                 </div>
               </div>
-              {fileError || fieldErrors.original_image ? (
-                <p role="alert" className="text-xs font-medium text-destructive">
-                  {fileError ?? fieldErrors.original_image?.join(" ")}
-                </p>
+
+              {fileErrors.length > 0 ? (
+                <div role="alert" className="space-y-1 text-xs font-medium text-destructive">
+                  {fileErrors.map((message) => (
+                    <p key={message}>{message}</p>
+                  ))}
+                </div>
+              ) : null}
+
+              {failures.length > 0 ? (
+                <Alert variant="destructive">
+                  <AlertCircle />
+                  <AlertDescription>
+                    <p className="font-medium">
+                      These orders were not created. Fix the issues below and create
+                      them again.
+                    </p>
+                    <ul className="mt-1 list-disc space-y-1 pl-4">
+                      {failures.map((failure) => (
+                        <li key={`${failure.number}-${failure.message}`}>
+                          {failure.number}: {failure.message}
+                        </li>
+                      ))}
+                    </ul>
+                  </AlertDescription>
+                </Alert>
               ) : null}
             </CardContent>
           </Card>
@@ -367,28 +837,56 @@ export function OrderCreatePage() {
           </CardHeader>
           <CardContent className="space-y-3 text-sm text-muted-foreground">
             <ul className="list-disc space-y-2 pl-4">
-              <li>Both departments start as Pending and the overall status is Pending.</li>
-              <li>
-                An order-card image with the assignee names is generated from the
-                original — the original is never modified.
-              </li>
+              {combined ? (
+                <>
+                  <li>
+                    <strong className="text-foreground">One order</strong> is created
+                    for all {drafts.length || 0} image(s). It counts once in production,
+                    targets, employee performance and reports.
+                  </li>
+                  <li>
+                    Every image shares the same order number and assignments, and gets
+                    its own generated card showing the order number, Cutting Man and
+                    Operator.
+                  </li>
+                  <li>
+                    Each generated image can be downloaded on its own, or all together
+                    from the order page.
+                  </li>
+                </>
+              ) : (
+                <>
+                  <li>
+                    Each image creates its own order, numbered from the order number
+                    you entered. The batch is not all-or-nothing: images that succeed
+                    are kept and only the failures stay on this form.
+                  </li>
+                  <li>Both departments start as Pending and the overall status is Pending.</li>
+                  <li>
+                    An order-card image with the assignee names is generated from the
+                    original — the original is never modified.
+                  </li>
+                </>
+              )}
               <li>
                 Two immutable assignment-history records are written for the initial
                 assignment.
               </li>
               <li>
-                Reassigning later preserves completion credit with the employee who
-                did the work.
+                Reassigning later preserves completion credit with the employee who did
+                the work.
               </li>
             </ul>
-            <Button type="submit" className="w-full" disabled={createOrder.isPending}>
-              {createOrder.isPending ? (
+            <Button type="submit" className="w-full" disabled={submitting}>
+              {submitting ? (
                 <>
                   <Loader2 className="size-4 animate-spin" />
-                  Creating order…
+                  {combined
+                    ? "Creating combined order…"
+                    : `Creating ${Math.min(progress.done + 1, progress.total)} of ${progress.total}…`}
                 </>
               ) : (
-                "Create order"
+                submitLabel
               )}
             </Button>
           </CardContent>

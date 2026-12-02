@@ -1,15 +1,22 @@
-import { get, patch, post, pruneParams } from "@/lib/api/client"
+import { del, get, patch, post, pruneParams } from "@/lib/api/client"
 import type { Paginated } from "@/lib/api/types"
 
 import type {
   AssignmentHistoryEntry,
   AssignInput,
+  BulkStatusInput,
+  BulkStatusResult,
+  CombinedOrderCreateInput,
+  ImagePreviewInput,
   NoteCreateInput,
   Order,
   OrderCreateInput,
+  OrderImage,
   OrderListParams,
   OrderNote,
   OrderUpdateInput,
+  SelectionResolution,
+  SelectionResolveInput,
   StatusHistoryEntry,
   StatusUpdateInput,
 } from "./types"
@@ -26,6 +33,28 @@ export const ordersApi = {
   get: (id: string) => get<Order>(orderPath(id)),
 
   /**
+   * POST /orders/selection/ — resolves a selection and returns the
+   * authoritative count. The optional params are the list filters; they define
+   * the "all matching orders" set server-side. Nothing is ever assumed from a
+   * client-provided count.
+   */
+  selection: (params: OrderListParams, input: SelectionResolveInput) =>
+    post<SelectionResolution>("/orders/selection/", input, {
+      params: pruneParams({ ...params }),
+    }),
+
+  /**
+   * POST /orders/bulk-status/ — updates one department's status across a
+   * resolved selection. The list filters are sent as query params so
+   * "all matching orders" is resolved server-side; the response reports how
+   * many orders changed, were unchanged, or were skipped.
+   */
+  bulkStatus: (params: OrderListParams, input: BulkStatusInput) =>
+    post<BulkStatusResult>("/orders/bulk-status/", input, {
+      params: pruneParams({ ...params }),
+    }),
+
+  /**
    * POST /orders/ — multipart: the order number, the original card image and the
    * two assignees. Statuses and overall status are derived by the backend.
    */
@@ -37,6 +66,59 @@ export const ordersApi = {
     form.append("operator", input.operator)
     return post<Order>("/orders/", form)
   },
+
+  /**
+   * POST /orders/combined/ — several images as ONE order.
+   *
+   * Separate Orders mode keeps using `create` once per image. This endpoint is
+   * the only path where one order owns more than one image.
+   */
+  createCombined: (input: CombinedOrderCreateInput) => {
+    const form = new FormData()
+    form.append("order_number", input.order_number)
+    for (const image of input.images) form.append("images", image)
+    form.append("cutting_man", input.cutting_man)
+    form.append("operator", input.operator)
+    return post<Order>("/orders/combined/", form)
+  },
+
+  /**
+   * POST /orders/preview-image/ — the server-rendered card for the given input.
+   *
+   * Creates no records and writes no media. The same renderer backs the final
+   * generated image, so the preview matches what will be stored.
+   */
+  previewImage: (input: ImagePreviewInput, signal?: AbortSignal) => {
+    const form = new FormData()
+    form.append("order_number", input.order_number)
+    form.append("original_image", input.original_image)
+    form.append("cutting_man", input.cutting_man)
+    form.append("operator", input.operator)
+    return post<Blob>("/orders/preview-image/", form, {
+      responseType: "blob",
+      signal,
+    })
+  },
+
+  /** GET/POST /orders/{id}/images/ — list or append images. */
+  images: (id: string) => get<OrderImage[]>(`${orderPath(id)}images/`),
+
+  addImages: (id: string, images: File[]) => {
+    const form = new FormData()
+    for (const image of images) form.append("images", image)
+    return post<OrderImage[]>(`${orderPath(id)}images/`, form)
+  },
+
+  /** PATCH /orders/{id}/images/{imageId}/ — replace one original. */
+  replaceImage: (id: string, imageId: string, file: File) => {
+    const form = new FormData()
+    form.append("original_image", file)
+    return patch<OrderImage>(`${orderPath(id)}images/${imageId}/`, form)
+  },
+
+  /** DELETE /orders/{id}/images/{imageId}/ — never removes the last image. */
+  deleteImage: (id: string, imageId: string) =>
+    del<void>(`${orderPath(id)}images/${imageId}/`),
 
   /** PATCH /orders/{id}/ — metadata and/or a replacement original image. */
   update: (id: string, input: OrderUpdateInput) => {

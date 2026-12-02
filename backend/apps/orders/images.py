@@ -5,8 +5,11 @@ Centralised configuration & generation for the *generated* order card.
 Critical rules honoured here:
 - The ORIGINAL uploaded image is never modified.
 - Generation always starts from the original image file.
-- Overlay text = Cutting Man's name + Operator's name, at configurable
-  positions (relative to image dimensions, so they scale with image size).
+- Overlay text = Order number + Cutting Man's name + Operator's name, at
+  configurable positions (relative to image dimensions, so they scale with
+  image size).
+- The output keeps the source's exact pixel dimensions (no resize, crop or
+  aspect-ratio change) and keeps an alpha channel when the source has one.
 
 All tunable values (font, size, colour, alignment, coordinates) live in
 ``DEFAULT_IMAGE_OVERLAY_CONFIG`` below — the single place to change them.
@@ -54,6 +57,7 @@ class TextOverlay:
 class ImageOverlayConfig:
     """Full image overlay configuration."""
 
+    order_number: TextOverlay
     cutting: TextOverlay
     operator: TextOverlay
     output_format: str = "PNG"
@@ -113,7 +117,10 @@ class ImageLimits:
 #   - Cutting Man: near the top of the card.
 #   - Operator:    near the bottom of the card.
 DEFAULT_IMAGE_OVERLAY_CONFIG = ImageOverlayConfig(
-    cutting=TextOverlay(relative_x=0.5, relative_y=0.12),
+    order_number=TextOverlay(
+        relative_x=0.5, relative_y=0.06, font_size_fraction=0.055, max_lines=1
+    ),
+    cutting=TextOverlay(relative_x=0.5, relative_y=0.17),
     operator=TextOverlay(relative_x=0.5, relative_y=0.88),
 )
 
@@ -192,17 +199,26 @@ def _draw_overlay(draw, text, spec: TextOverlay, width: int, height: int) -> Non
         )
 
 
+def _has_alpha(src: Image.Image) -> bool:
+    if src.mode in ("RGBA", "LA"):
+        return True
+    return src.mode == "P" and "transparency" in src.info
+
+
 def generate_order_card_image(
     original_image,
     cutting_name: str,
     operator_name: str,
+    order_number: str = "",
     config: ImageOverlayConfig | None = None,
 ) -> bytes:
-    """Return PNG/JPEG bytes of the generated order card.
+    """Return PNG bytes of the generated order card.
 
     Reads from ``original_image`` (a file-like object / Django FieldFile), draws
-    the two names per ``config``, and returns encoded image bytes. The original
-    file is not modified.
+    the order number and the two names per ``config``, and returns encoded image
+    bytes. The original file is not modified, and the output keeps the source's
+    exact pixel dimensions. Existing callers that pass only the two names still
+    work; real orders always pass ``order_number``.
     """
     config = config or DEFAULT_IMAGE_OVERLAY_CONFIG
 
@@ -215,15 +231,30 @@ def generate_order_card_image(
         error = limits.check_dimensions(*src.size)
         if error:
             raise ValueError(f"Source image exceeds the allowed size: {error}")
+        size = src.size
+        keep_alpha = _has_alpha(src)
+        # Work in RGBA for compositing; the original mode is restored on save.
         base = src.convert("RGBA")
+        exif = src.info.get("exif")
+        icc_profile = src.info.get("icc_profile")
 
     overlay = Image.new("RGBA", base.size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
     width, height = base.size
+    _draw_overlay(draw, order_number, config.order_number, width, height)
     _draw_overlay(draw, cutting_name, config.cutting, width, height)
     _draw_overlay(draw, operator_name, config.operator, width, height)
 
-    combined = Image.alpha_composite(base, overlay).convert("RGB")
+    combined = Image.alpha_composite(base, overlay)
+    if not keep_alpha:
+        combined = combined.convert("RGB")
+    assert combined.size == size  # exact source dimensions, never resized
+
     buffer = io.BytesIO()
-    combined.save(buffer, format=config.output_format, optimize=True)
+    save_kwargs = {"optimize": True}
+    if exif:
+        save_kwargs["exif"] = exif
+    if icc_profile:
+        save_kwargs["icc_profile"] = icc_profile
+    combined.save(buffer, format=config.output_format, **save_kwargs)
     return buffer.getvalue()

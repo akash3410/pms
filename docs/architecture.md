@@ -33,7 +33,7 @@ HTTP request
 ## App boundaries
 
 - **accounts** — custom `User`, roles (ADMIN / CUTTING_MAN / OPERATOR), JWT auth.
-- **orders** — `Order`, `AssignmentHistory`, order-card images (original + generated).
+- **orders** — `Order`, child `OrderImage` rows (one original + one generated card per image), `AssignmentHistory`. A separate order owns one image; a combined order owns several, while production/targets/reports still count the `Order` once. Preview and persistence share `apps/orders/images.py`; media is served only by permission-checked endpoints.
 - **production** — department status history, problem notes, completion credits.
 - **targets** — `EmployeeTarget` + completion-credit aggregation for targets.
 - **reports** — read-only dashboard and reporting endpoints.

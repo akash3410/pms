@@ -2,9 +2,9 @@
 import mimetypes
 import os
 
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, HttpResponse
 from django.utils.text import get_valid_filename
-from drf_spectacular.utils import OpenApiTypes, extend_schema
+from drf_spectacular.utils import OpenApiParameter, OpenApiTypes, extend_schema
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
@@ -26,18 +26,45 @@ from apps.production.services import (
 )
 from apps.rbac.access import get_access
 from apps.rbac.permissions import RBACPermission
+from common.enums import Department
 from common.exceptions import BusinessRuleError
 
-from .models import Order
-from .selectors import order_assignments, orders_for_user
+from .models import Order, OrderImage
+from .selectors import order_assignments, orders_for_user, resolve_selection
 from .serializers import (
+    MAX_BULK_STATUS_ORDERS,
     AssignmentHistorySerializer,
     AssignmentSerializer,
+    CombinedOrderCreateSerializer,
+    OrderBulkStatusResultSerializer,
+    OrderBulkStatusSerializer,
     OrderCreateSerializer,
+    OrderImagesAddSerializer,
+    OrderImageSerializer,
+    OrderImageUpdateSerializer,
+    OrderPreviewSerializer,
+    OrderSelectionRequestSerializer,
+    OrderSelectionSerializer,
     OrderSerializer,
     OrderUpdateSerializer,
 )
-from .services import _generate_and_attach_image, assign_employee, create_order
+from .services import (
+    _generate_and_attach_image,
+    add_order_images,
+    assign_employee,
+    create_combined_order_safely,
+    create_order_safely,
+    delete_order_image,
+    regenerate_order_images,
+    render_order_card,
+    replace_order_image,
+)
+
+#: Largest id list returned by the selection resolver. Counts are never truncated.
+SELECTION_PREVIEW_LIMIT = 200
+
+#: Most failures echoed back by a bulk action. The counts are never truncated.
+BULK_FAILURES_PREVIEW_LIMIT = 25
 
 
 class OrderViewSet(viewsets.ModelViewSet):
@@ -54,10 +81,18 @@ class OrderViewSet(viewsets.ModelViewSet):
         "list": "orders.view_order",
         "retrieve": "orders.view_order",
         "create": "orders.create_order",
+        "create_combined": "orders.create_order",
+        "preview_image": "orders.create_order",
         "update": "orders.edit_order",
         "partial_update": "orders.edit_order",
         "assign": "orders.assign_order",
         "assignments": "orders.view_assignments",
+        "images": {"GET": "orders.view_media", "POST": "orders.edit_order"},
+        "image_detail": "orders.edit_order",
+        "image_original": "orders.view_media",
+        "image_generated": "orders.view_media",
+        "selection": "orders.view_order",
+        "bulk_status": "production.update_status",
         "original_image": "orders.view_media",
         "generated_image": "orders.view_media",
         "order_status": "production.update_status",
@@ -65,7 +100,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         "notes": {"GET": "orders.view_notes", "POST": "orders.create_note"},
     }
     parser_classes = [MultiPartParser, FormParser, JSONParser]
-    http_method_names = ["get", "post", "patch", "head", "options"]
+    http_method_names = ["get", "post", "patch", "delete", "head", "options"]
     filterset_fields = ["overall_status", "cutting_status", "operator_status"]
     search_fields = [
         "order_number",
@@ -83,9 +118,21 @@ class OrderViewSet(viewsets.ModelViewSet):
             return Order.objects.none()
         return orders_for_user(self.request.user)
 
+    def destroy(self, request, *args, **kwargs):
+        """Orders are never deleted; only individual images can be removed.
+
+        ``delete`` is enabled for the nested image route, so this explicit guard
+        keeps the long-standing ``405`` on the order detail itself.
+        """
+        from rest_framework.exceptions import MethodNotAllowed
+
+        raise MethodNotAllowed("DELETE")
+
     def get_serializer_class(self):
         if self.action == "create":
             return OrderCreateSerializer
+        if self.action == "create_combined":
+            return CombinedOrderCreateSerializer
         if self.action in {"update", "partial_update"}:
             return OrderUpdateSerializer
         return OrderSerializer
@@ -95,7 +142,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         try:
-            order = create_order(
+            order = create_order_safely(
                 order_number=data["order_number"],
                 original_image=data["original_image"],
                 cutting_man=data["cutting_man"],
@@ -109,16 +156,105 @@ class OrderViewSet(viewsets.ModelViewSet):
             status=status.HTTP_201_CREATED,
         )
 
+    @extend_schema(
+        request=CombinedOrderCreateSerializer, responses={201: OrderSerializer}
+    )
+    @action(detail=False, methods=["post"], url_path="combined")
+    def create_combined(self, request):
+        """Create ONE order that owns every uploaded image.
+
+        Unlike the plain create endpoint (one image -> one order), all images
+        here share one order number, one Cutting Man, one Operator and one
+        order-level production lifecycle. Production, targets and reports count
+        the resulting row once.
+        """
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        try:
+            order = create_combined_order_safely(
+                order_number=data["order_number"],
+                images=data["images"],
+                cutting_man=data["cutting_man"],
+                operator=data["operator"],
+                created_by=request.user,
+            )
+        except BusinessRuleError as exc:
+            return Response({"detail": exc.detail}, status=status.HTTP_400_BAD_REQUEST)
+        except ValueError as exc:
+            return Response(
+                {"detail": {"images": str(exc)}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(
+            OrderSerializer(order, context={"request": request}).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+    @extend_schema(
+        request=OrderPreviewSerializer, responses={(200, "image/png"): OpenApiTypes.BINARY}
+    )
+    @action(detail=False, methods=["post"], url_path="preview-image")
+    def preview_image(self, request):
+        """Render a generated card without creating anything.
+
+        Reuses the exact renderer used for persistence, so the preview matches
+        the stored card. No Order, OrderImage, assignment or status row is
+        written, and the result is kept in memory (no media file).
+        """
+        serializer = OrderPreviewSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        # Unsaved instance: only used to read the number and assignee names.
+        draft = Order(
+            order_number=data["order_number"],
+            cutting_man=data["cutting_man"],
+            operator=data["operator"],
+        )
+        upload = data["original_image"]
+        try:
+            upload.seek(0)
+            content = render_order_card(draft, upload)
+        except ValueError as exc:
+            return Response(
+                {"detail": {"original_image": str(exc)}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        response = HttpResponse(content, content_type="image/png")
+        response["Cache-Control"] = "private, no-store"
+        response["Content-Disposition"] = 'inline; filename="order-card-preview.png"'
+        return response
+
     def partial_update(self, request, *args, **kwargs):
         order = self.get_object()
         serializer = self.get_serializer(order, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
-        original_changed = "original_image" in serializer.validated_data
+        # Pull the upload out before saving: for image-backed orders the new
+        # original belongs to the first OrderImage, not the legacy scalar field.
+        original_upload = serializer.validated_data.pop("original_image", None)
+        number_changed = "order_number" in serializer.validated_data
         order = serializer.save()
-        if original_changed:
-            # A new original means the generated card must be rebuilt from it.
-            _generate_and_attach_image(order)
-            order.refresh_from_db()
+
+        try:
+            if original_upload is not None:
+                primary = order.images.first()
+                if primary is not None:
+                    replace_order_image(order, primary, original_upload)
+                else:
+                    # Legacy row without an image table entry: keep old behaviour.
+                    order.original_image = original_upload
+                    order.save(update_fields=["original_image", "updated_at"])
+                    _generate_and_attach_image(order)
+            elif number_changed:
+                # Every generated card embeds the order number.
+                regenerate_order_images(order)
+        except ValueError as exc:
+            return Response(
+                {"detail": {"original_image": str(exc)}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        order.refresh_from_db()
         return Response(OrderSerializer(order, context={"request": request}).data)
 
     @extend_schema(request=AssignmentSerializer, responses={200: OrderSerializer})
@@ -157,10 +293,252 @@ class OrderViewSet(viewsets.ModelViewSet):
         return Response(serializer.data)
 
     # ------------------------------------------------------------------ #
+    # Multi-order selection resolution
+    # ------------------------------------------------------------------ #
+    @extend_schema(
+        request=OrderSelectionRequestSerializer,
+        responses={200: OrderSelectionSerializer},
+    )
+    @action(detail=False, methods=["post"], url_path="selection")
+    def selection(self, request):
+        """Resolve a selection into an authoritative, access-scoped set.
+
+        The client never decides how many orders a selection covers. Both modes
+        start from ``get_queryset()`` (``orders.view_order`` scoped: role scopes
+        and user-level restrictions in SQL) so an inaccessible order can never
+        be selected, counted, or later acted on.
+
+        - ``mode="ids"``: explicit ids. Ids outside the caller's scope (or
+          nonexistent ones) are echoed in ``rejected_ids`` — no information about
+          them is disclosed beyond what the client already sent. Duplicates are
+          counted once.
+        - ``mode="matching"``: every order matching the request's filters,
+          search and ordering, minus ``excluded_ids``. The frontend stores only
+          the exclusions, so "select all" over thousands of orders stays small.
+        """
+        serializer = OrderSelectionRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        payload = serializer.validated_data
+        mode = payload["mode"]
+        include_ids = payload.get("include_ids", False)
+
+        scoped = self.get_queryset()
+        source = scoped if mode == "ids" else self.filter_queryset(scoped)
+        resolved, selected, rejected_ids = resolve_selection(
+            source,
+            mode=mode,
+            ids=payload.get("ids"),
+            excluded_ids=payload.get("excluded_ids"),
+        )
+
+        count = len(selected) if selected is not None else resolved.count()
+        if not include_ids:
+            ids = []
+        elif selected is not None:
+            # Explicit selections keep the request order.
+            ids = [str(pk) for pk in selected[:SELECTION_PREVIEW_LIMIT]]
+        else:
+            ids = [
+                str(pk)
+                for pk in resolved.values_list("pk", flat=True)[
+                    :SELECTION_PREVIEW_LIMIT
+                ]
+            ]
+
+        return Response(
+            {
+                "mode": mode,
+                "count": count,
+                "ids": ids,
+                "rejected_ids": rejected_ids,
+                "truncated": include_ids and count > len(ids),
+            }
+        )
+
+    @extend_schema(
+        request=OrderBulkStatusSerializer,
+        responses={200: OrderBulkStatusResultSerializer},
+    )
+    @action(detail=False, methods=["post"], url_path="bulk-status")
+    def bulk_status(self, request):
+        """Update one department's status across a resolved selection.
+
+        The selection is resolved against ``get_queryset()`` (``orders.view_order``
+        scoping) exactly like ``selection``, so the preview count the user saw and
+        the set acted on cannot diverge. Each order is then updated by
+        ``update_department_status``, which enforces ``production.update_status``
+        and the per-order assignee/department rules.
+
+        Orders the caller cannot act on are skipped and reported — never silently
+        dropped. Each order commits in its own transaction, so one rejected order
+        does not roll back the rest of the batch.
+        """
+        serializer = OrderBulkStatusSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        selection = data["selection"]
+        mode = selection["mode"]
+        department = data["department"]
+        new_status = data["status"]
+        note = data.get("note", "")
+
+        scoped = self.get_queryset()
+        source = scoped if mode == "ids" else self.filter_queryset(scoped)
+        resolved, _, _ = resolve_selection(
+            source,
+            mode=mode,
+            ids=selection.get("ids"),
+            excluded_ids=selection.get("excluded_ids"),
+        )
+
+        total = resolved.count()
+        if total > MAX_BULK_STATUS_ORDERS:
+            return Response(
+                {
+                    "detail": {
+                        "selection": (
+                            f"This selection covers {total} orders; a bulk update "
+                            f"is limited to {MAX_BULK_STATUS_ORDERS}. Narrow the "
+                            "filters and try again."
+                        )
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        status_field = (
+            "cutting_status" if department == Department.CUTTING else "operator_status"
+        )
+        updated = unchanged = 0
+        failures: list[dict[str, str]] = []
+
+        for order in resolved.order_by("pk").iterator(chunk_size=200):
+            already = getattr(order, status_field) == new_status
+            try:
+                update_department_status(
+                    order=order,
+                    employee=request.user,
+                    department=department,
+                    new_status=new_status,
+                    note=note,
+                )
+            except BusinessRuleError as exc:
+                detail = exc.detail
+                message = (
+                    detail
+                    if isinstance(detail, str)
+                    else "; ".join(f"{key}: {value}" for key, value in detail.items())
+                )
+                failures.append({"order_id": str(order.pk), "detail": message})
+                continue
+            if already:
+                unchanged += 1
+            else:
+                updated += 1
+
+        return Response(
+            {
+                "total": total,
+                "updated": updated,
+                "unchanged": unchanged,
+                "skipped": len(failures),
+                "failures": failures[:BULK_FAILURES_PREVIEW_LIMIT],
+            }
+        )
+
+    # ------------------------------------------------------------------ #
+    # Per-image management (combined orders)
+    # ------------------------------------------------------------------ #
+    @staticmethod
+    def _order_image(order: Order, image_id) -> OrderImage:
+        try:
+            return order.images.get(pk=image_id)
+        except (OrderImage.DoesNotExist, ValueError, TypeError):
+            raise Http404("Image not found.") from None
+
+    @extend_schema(
+        request=OrderImagesAddSerializer,
+        responses={200: OrderImageSerializer(many=True), 201: OrderImageSerializer(many=True)},
+    )
+    @action(detail=True, methods=["get", "post"], url_path="images")
+    def images(self, request, pk=None):
+        """List, or append to, the images belonging to this order.
+
+        Appending never creates another order: the order keeps its number, its
+        assignees and its single production lifecycle.
+        """
+        order = self.get_object()
+        if request.method == "GET":
+            serializer = OrderImageSerializer(
+                order.images.all(), many=True, context={"request": request}
+            )
+            return Response(serializer.data)
+
+        serializer = OrderImagesAddSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            created = add_order_images(order, serializer.validated_data["images"])
+        except BusinessRuleError as exc:
+            return Response({"detail": exc.detail}, status=status.HTTP_400_BAD_REQUEST)
+        except ValueError as exc:
+            return Response(
+                {"detail": {"images": str(exc)}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(
+            OrderImageSerializer(created, many=True, context={"request": request}).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+    @extend_schema(
+        request=OrderImageUpdateSerializer,
+        responses={200: OrderImageSerializer},
+        parameters=[OpenApiParameter("image_id", str, OpenApiParameter.PATH)],
+    )
+    @action(
+        detail=True,
+        methods=["patch", "delete"],
+        url_path=r"images/(?P<image_id>[^/.]+)",
+    )
+    def image_detail(self, request, pk=None, image_id=None):
+        """Replace one image's original (PATCH) or remove it (DELETE).
+
+        The last remaining image cannot be removed: an order always has at least
+        one image. Replacing regenerates only that image from the order's current
+        number and assignees.
+        """
+        order = self.get_object()
+        image = self._order_image(order, image_id)
+
+        if request.method == "DELETE":
+            try:
+                delete_order_image(order, image)
+            except BusinessRuleError as exc:
+                return Response(
+                    {"detail": exc.detail}, status=status.HTTP_400_BAD_REQUEST
+                )
+            return Response(status=status.HTTP_204_NO_CONTENT)
+
+        serializer = OrderImageUpdateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            image = replace_order_image(
+                order, image, serializer.validated_data["original_image"]
+            )
+        except ValueError as exc:
+            return Response(
+                {"detail": {"original_image": str(exc)}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(
+            OrderImageSerializer(image, context={"request": request}).data
+        )
+
+    # ------------------------------------------------------------------ #
     # Secure media delivery — authenticated + object-scoped (Batch 1)
     # ------------------------------------------------------------------ #
     @staticmethod
-    def _serve_order_image(field_file, request, *, order, kind):
+    def _serve_order_image(field_file, request, *, order, kind, base_name=None):
         """Stream an order image from storage to an authorized requester.
 
         The file is read via the configured storage backend (never by building a
@@ -193,7 +571,7 @@ class OrderViewSet(viewsets.ModelViewSet):
             extension = mimetypes.guess_extension(content_type) or os.path.splitext(
                 stored_name
             )[1]
-            stem = get_valid_filename(f"{order.order_number}-{kind}")
+            stem = get_valid_filename(base_name or f"{order.order_number}-{kind}")
             response = FileResponse(
                 field_file,
                 content_type=content_type,
@@ -210,17 +588,67 @@ class OrderViewSet(viewsets.ModelViewSet):
     @extend_schema(responses={(200, "image/*"): OpenApiTypes.BINARY})
     @action(detail=True, methods=["get"], url_path="original-image")
     def original_image(self, request, pk=None):
+        """Primary image of the order (legacy-compatible endpoint)."""
         order = self.get_object()
+        primary = order.images.first()
+        field_file = order.original_image or (
+            primary.original_image if primary is not None else None
+        )
         return self._serve_order_image(
-            order.original_image, request, order=order, kind="original"
+            field_file, request, order=order, kind="original"
         )
 
     @extend_schema(responses={(200, "image/*"): OpenApiTypes.BINARY})
     @action(detail=True, methods=["get"], url_path="generated-image")
     def generated_image(self, request, pk=None):
+        """Primary generated card of the order (legacy-compatible endpoint)."""
         order = self.get_object()
+        primary = order.images.first()
+        field_file = order.generated_image or (
+            primary.generated_image if primary is not None else None
+        )
         return self._serve_order_image(
-            order.generated_image, request, order=order, kind="generated"
+            field_file, request, order=order, kind="generated"
+        )
+
+    @extend_schema(
+        responses={(200, "image/*"): OpenApiTypes.BINARY},
+        parameters=[OpenApiParameter("image_id", str, OpenApiParameter.PATH)],
+    )
+    @action(
+        detail=True,
+        methods=["get"],
+        url_path=r"images/(?P<image_id>[^/.]+)/original-image",
+    )
+    def image_original(self, request, pk=None, image_id=None):
+        order = self.get_object()
+        image = self._order_image(order, image_id)
+        return self._serve_order_image(
+            image.original_image,
+            request,
+            order=order,
+            kind="original",
+            base_name=f"{order.order_number}-{image.position + 1}-original",
+        )
+
+    @extend_schema(
+        responses={(200, "image/*"): OpenApiTypes.BINARY},
+        parameters=[OpenApiParameter("image_id", str, OpenApiParameter.PATH)],
+    )
+    @action(
+        detail=True,
+        methods=["get"],
+        url_path=r"images/(?P<image_id>[^/.]+)/generated-image",
+    )
+    def image_generated(self, request, pk=None, image_id=None):
+        order = self.get_object()
+        image = self._order_image(order, image_id)
+        return self._serve_order_image(
+            image.generated_image,
+            request,
+            order=order,
+            kind="generated",
+            base_name=f"{order.order_number}-{image.position + 1}-generated",
         )
 
     # ------------------------------------------------------------------ #

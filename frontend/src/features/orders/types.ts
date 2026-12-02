@@ -6,13 +6,32 @@ import type {
   UserRef,
 } from "@/lib/api/types"
 
+/** `apps.orders.serializers.OrderImageSerializer`. */
+export interface OrderImage {
+  id: string
+  /** Zero-based display order within the order. */
+  position: number
+  /** Client filename captured at upload time (display/download context only). */
+  original_filename: string
+  /** Permission-checked API path, not a public media URL. */
+  original_image: string | null
+  generated_image: string | null
+  created_at: string
+}
+
 /** `apps.orders.serializers.OrderSerializer`. */
 export interface Order {
   id: string
   order_number: string
-  /** Permission-checked API path, not a public media URL. */
+  /**
+   * Primary image URLs, kept for historical single-image consumers. Use
+   * `images` for the authoritative list.
+   */
   original_image: string | null
   generated_image: string | null
+  /** One row for a separate order, several for a combined order. */
+  images: OrderImage[]
+  image_count: number
   cutting_man: UserRef | null
   operator: UserRef | null
   cutting_status: ProductionStatus
@@ -21,6 +40,56 @@ export interface Order {
   created_by: UserRef | null
   created_at: string
   updated_at: string
+}
+
+/**
+ * Multi-order selection. `ids` is an explicit set; `matching` means every order
+ * matching the active filters minus `excluded_ids` (see `selection.ts`).
+ */
+export type SelectionMode = "ids" | "matching"
+
+export interface SelectionResolveInput {
+  mode: SelectionMode
+  ids?: string[]
+  excluded_ids?: string[]
+  include_ids?: boolean
+}
+
+/** `apps.orders.serializers.OrderSelectionSerializer`. */
+export interface SelectionResolution {
+  mode: SelectionMode
+  /** Authoritative, server-computed count. Never trust a client-side total. */
+  count: number
+  /** Bounded preview, only populated when `include_ids` was requested. */
+  ids: string[]
+  /** Requested ids that are nonexistent or outside the caller's scope. */
+  rejected_ids: string[]
+  truncated: boolean
+}
+
+export interface BulkStatusInput {
+  selection: SelectionResolveInput
+  department: DepartmentCode
+  status: ProductionStatus
+  note?: string
+}
+
+/** One order a bulk status update could not change, with the reason. */
+export interface BulkStatusFailure {
+  order_id: string
+  detail: string
+}
+
+/** `apps.orders.serializers.OrderBulkStatusResultSerializer`. */
+export interface BulkStatusResult {
+  total: number
+  updated: number
+  /** Orders already at the requested status (accepted no-ops). */
+  unchanged: number
+  /** Orders the caller could not act on; never silently ignored. */
+  skipped: number
+  /** Bounded preview of `skipped` orders. */
+  failures: BulkStatusFailure[]
 }
 
 export interface OrderListParams {
@@ -64,6 +133,22 @@ export interface OrderNote {
 }
 
 export interface OrderCreateInput {
+  order_number: string
+  original_image: File
+  cutting_man: string
+  operator: string
+}
+
+/** POST /orders/combined/ — several images, ONE order. */
+export interface CombinedOrderCreateInput {
+  order_number: string
+  images: File[]
+  cutting_man: string
+  operator: string
+}
+
+/** POST /orders/preview-image/ — renders a card without creating anything. */
+export interface ImagePreviewInput {
   order_number: string
   original_image: File
   cutting_man: string

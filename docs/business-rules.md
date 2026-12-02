@@ -16,21 +16,63 @@ An ADMIN cannot be assigned as Cutting Man or Operator.
 
 ## Order lifecycle
 
-1. **Create** (ADMIN): unique `order_number`, original order-card image,
-   Cutting Man, Operator, created_by, timestamp. Image is a normal multipart
-   upload; type and size are validated server-side.
+1. **Create** (ADMIN): unique `order_number`, one or more original order-card
+   images, Cutting Man, Operator, created_by, timestamp. Images are normal
+   multipart uploads; type, size and dimensions are validated server-side.
 2. **Assign** (ADMIN): exactly one Cutting Man and one Operator, both validated
    (correct role, active). Initial assignment at creation writes the first
    `AssignmentHistory` rows.
-3. **Image processing**: a generated order-card image is produced from the
-   **original** only, overlaying the Cutting Man's name and the Operator's name
-   at configurable positions. Rules:
+3. **Image processing**: a generated order-card image is produced from each
+   **original** image, overlaying the **order number** (the human-readable
+   `order_number`, never the UUID), the Cutting Man's name and the Operator's
+   name at configurable positions. Rules:
    - Never modify the original image.
    - Always generate from the original, never from a generated image.
-   - Regenerate on any assignment/reassignment change.
-   - Preserve proportions/quality; handle long names; configuration (font,
-     size, color, alignment, coordinates) lives in one central place
+   - Regenerate on any assignment/reassignment change, order-number change, and
+     when an image is added or replaced.
+   - Preserve the exact pixel width/height, aspect ratio and transparency; no
+     resizing, cropping or stretching. Handle long names; configuration (font,
+     size, colour, alignment, coordinates) lives in one central place
      (`apps/orders/images.py`).
+   - The pre-submission preview endpoint uses this same renderer, so a preview
+     and the stored card are produced by identical code.
+
+## Order creation modes
+
+Both modes are available in the same Order Creation form and are equally
+supported.
+
+| Mode | Input | Result |
+|------|-------|--------|
+| **Separate Orders** (existing) | N images | N independent orders, each with its own order number (base number plus a numeric suffix after the first), assignments and lifecycle |
+| **Single Combined Order** (new) | N images + one order number | **1 order** owning N images; all share that number and the same Cutting Man/Operator |
+
+### Combined-order business rule
+
+A combined order containing five images is still **one order**. It counts as:
+
+- 1 order / 1 production job,
+- 1 Cutting assignment and 1 Operator assignment,
+- 1 order-level production lifecycle (`cutting_status`, `operator_status`,
+  `overall_status`),
+- 1 completion credit per employee/target under the existing order-level rules.
+
+It must **not** count as five orders, five production jobs or five credits.
+Production dashboards, My Work, employee performance, targets and reports all
+aggregate on `Order` rows, so they count it once. Per-image production tracking
+is deliberately not introduced.
+
+Images are stored in `orders.OrderImage` (one row per image). Each row has its
+own original, its own generated card and a stable `position`. An order always
+keeps at least one image. Editing an order never creates another order, and no
+image can be shared between orders.
+
+### Image downloads
+
+Every generated image is downloadable on its own through the authenticated media
+endpoint (`?download=1`). "Download all" triggers one separate browser download
+per generated image (never a ZIP), sequentially, reports per-file failures and
+reports progress.
 4. **Work** (employees): each department updates only its own status
    (PENDING ↔ COMPLETED), may add a problem note, and may reopen work.
 

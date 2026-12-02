@@ -1,5 +1,6 @@
 """API + service tests for orders, assignments, and image generation (Phase 4)."""
 import io
+import uuid
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -10,6 +11,8 @@ from rest_framework.test import APIClient
 from apps.accounts.models import User
 from apps.orders.images import generate_order_card_image
 from apps.orders.models import Order
+from apps.orders.serializers import MAX_SELECTION_IDS
+from apps.production.models import ProductionStatusHistory
 from common.enums import Department, OverallStatus
 from conftest import grant_role
 
@@ -537,3 +540,429 @@ class TestOverallStatusConsistency:
         order = Order.objects.get(pk=order_id)
         assert order.cutting_status == "COMPLETED"
         assert order.overall_status == OverallStatus.IN_PROGRESS
+
+
+class TestOrderSelection:
+    """POST /orders/selection/ — the server resolves (and counts) selections.
+
+    Individual selection lives in frontend state; this endpoint is the authority
+    for "all matching orders" and for validating explicit ids before any bulk
+    action.
+    """
+
+    URL = "/api/v1/orders/selection/"
+
+    @staticmethod
+    def _order(admin_user, cutting_user, operator_user, number, **overrides):
+        return Order.objects.create(
+            order_number=number,
+            original_image=_multipart_image(),
+            cutting_man=cutting_user,
+            operator=operator_user,
+            created_by=admin_user,
+            **overrides,
+        )
+
+    def test_resolves_explicit_ids(self, admin_user, order):
+        resp = auth_client(admin_user).post(
+            self.URL,
+            {"mode": "ids", "ids": [str(order.id)], "include_ids": True},
+            format="json",
+        )
+        assert resp.status_code == 200
+        assert resp.data["mode"] == "ids"
+        assert resp.data["count"] == 1
+        assert resp.data["ids"] == [str(order.id)]
+        assert resp.data["rejected_ids"] == []
+        assert resp.data["truncated"] is False
+
+    def test_duplicate_ids_are_counted_once(self, admin_user, order):
+        resp = auth_client(admin_user).post(
+            self.URL,
+            {"mode": "ids", "ids": [str(order.id), str(order.id)]},
+            format="json",
+        )
+        assert resp.status_code == 200
+        assert resp.data["count"] == 1
+
+    def test_nonexistent_ids_are_rejected_not_counted(self, admin_user, order):
+        missing = uuid.uuid4()
+        resp = auth_client(admin_user).post(
+            self.URL,
+            {"mode": "ids", "ids": [str(order.id), str(missing)]},
+            format="json",
+        )
+        assert resp.status_code == 200
+        assert resp.data["count"] == 1
+        assert resp.data["rejected_ids"] == [str(missing)]
+
+    def test_malformed_id_is_a_validation_error(self, admin_user):
+        resp = auth_client(admin_user).post(
+            self.URL, {"mode": "ids", "ids": ["not-a-uuid"]}, format="json"
+        )
+        assert resp.status_code == 400
+        assert "ids" in resp.data["errors"]
+
+    def test_oversized_explicit_selection_is_rejected(self, admin_user):
+        ids = [str(uuid.uuid4()) for _ in range(MAX_SELECTION_IDS + 1)]
+        resp = auth_client(admin_user).post(
+            self.URL, {"mode": "ids", "ids": ids}, format="json"
+        )
+        assert resp.status_code == 400
+
+    def test_client_supplied_count_is_ignored(self, admin_user, order):
+        resp = auth_client(admin_user).post(
+            self.URL,
+            {"mode": "ids", "ids": [str(order.id)], "count": 999},
+            format="json",
+        )
+        assert resp.status_code == 200
+        assert resp.data["count"] == 1
+
+    def test_empty_selection_resolves_to_zero(self, admin_user):
+        client = auth_client(admin_user)
+        assert client.post(self.URL, {"mode": "ids"}, format="json").data["count"] == 0
+        assert (
+            client.post(self.URL, {"mode": "matching"}, format="json").data["count"] == 0
+        )
+
+    def test_employee_cannot_select_out_of_scope_orders(
+        self, admin_user, cutting_user, operator_user
+    ):
+        mine = self._order(admin_user, cutting_user, operator_user, "ORD-SEL-MINE")
+        other_cutter = grant_role(
+            User.objects.create_user(
+                username="cutter2",
+                password="x",
+                employee_code="CUT-002",
+                full_name="Cutter Two",
+            ),
+            "CUTTING_MAN",
+        )
+        theirs = self._order(
+            admin_user, other_cutter, operator_user, "ORD-SEL-THEIRS"
+        )
+        client = auth_client(cutting_user)
+
+        resp = client.post(
+            self.URL,
+            {"mode": "ids", "ids": [str(mine.id), str(theirs.id)]},
+            format="json",
+        )
+        assert resp.status_code == 200
+        assert resp.data["count"] == 1
+        assert resp.data["rejected_ids"] == [str(theirs.id)]
+
+        # The same scope applies to "all matching": only the assigned order.
+        matching = client.post(
+            self.URL, {"mode": "matching", "include_ids": True}, format="json"
+        )
+        assert matching.data["count"] == 1
+        assert matching.data["ids"] == [str(mine.id)]
+
+    def test_matching_respects_filters_and_search(
+        self, admin_user, cutting_user, operator_user
+    ):
+        self._order(
+            admin_user,
+            cutting_user,
+            operator_user,
+            "ORD-SEL-COMPLETE",
+            cutting_status="COMPLETED",
+            operator_status="COMPLETED",
+        )
+        pending = self._order(
+            admin_user, cutting_user, operator_user, "ORD-SEL-PENDING"
+        )
+        client = auth_client(admin_user)
+
+        complete = client.post(
+            f"{self.URL}?overall_status=COMPLETED", {"mode": "matching"}, format="json"
+        )
+        assert complete.data["count"] == 1
+
+        search = client.post(
+            f"{self.URL}?search=ORD-SEL-PENDING",
+            {"mode": "matching", "include_ids": True},
+            format="json",
+        )
+        assert search.data["count"] == 1
+        assert search.data["ids"] == [str(pending.id)]
+
+    def test_matching_count_is_pagination_independent(
+        self, admin_user, cutting_user, operator_user
+    ):
+        for index in range(3):
+            self._order(
+                admin_user, cutting_user, operator_user, f"ORD-SEL-PAGE-{index}"
+            )
+        resp = auth_client(admin_user).post(
+            f"{self.URL}?page=1&page_size=1", {"mode": "matching"}, format="json"
+        )
+        assert resp.status_code == 200
+        assert resp.data["count"] == 3
+
+    def test_excluded_ids_are_subtracted_from_matching(
+        self, admin_user, cutting_user, operator_user
+    ):
+        keep = self._order(admin_user, cutting_user, operator_user, "ORD-SEL-KEEP")
+        drop = self._order(admin_user, cutting_user, operator_user, "ORD-SEL-DROP")
+        resp = auth_client(admin_user).post(
+            self.URL,
+            {"mode": "matching", "excluded_ids": [str(drop.id)], "include_ids": True},
+            format="json",
+        )
+        assert resp.data["count"] == 1
+        assert resp.data["ids"] == [str(keep.id)]
+
+    def test_id_preview_is_truncated_but_count_is_not(
+        self, admin_user, cutting_user, operator_user, monkeypatch
+    ):
+        from apps.orders import views as order_views
+
+        monkeypatch.setattr(order_views, "SELECTION_PREVIEW_LIMIT", 1)
+        for index in range(2):
+            self._order(admin_user, cutting_user, operator_user, f"ORD-SEL-TRUNC-{index}")
+        resp = auth_client(admin_user).post(
+            self.URL, {"mode": "matching", "include_ids": True}, format="json"
+        )
+        assert resp.data["count"] == 2
+        assert len(resp.data["ids"]) == 1
+        assert resp.data["truncated"] is True
+
+    def test_requires_authentication(self, admin_user, order):
+        resp = APIClient().post(
+            self.URL, {"mode": "ids", "ids": [str(order.id)]}, format="json"
+        )
+        assert resp.status_code == 401
+
+    def test_requires_orders_view_permission(self, db):
+        user = User.objects.create_user(
+            username="no-access",
+            password="x",
+            employee_code="NOP-001",
+            full_name="No Access",
+        )
+        resp = auth_client(user).post(
+            self.URL, {"mode": "matching"}, format="json"
+        )
+        assert resp.status_code == 403
+
+class TestBulkStatusUpdate:
+    """POST /orders/bulk-status/ — one action over a resolved selection."""
+
+    URL = "/api/v1/orders/bulk-status/"
+
+    @staticmethod
+    def _order(admin_user, cutting_user, operator_user, number, **overrides):
+        return Order.objects.create(
+            order_number=number,
+            original_image=_multipart_image(),
+            cutting_man=cutting_user,
+            operator=operator_user,
+            created_by=admin_user,
+            **overrides,
+        )
+
+    def test_admin_updates_explicit_ids(self, admin_user, cutting_user, operator_user):
+        first = self._order(admin_user, cutting_user, operator_user, "ORD-BULK-1")
+        second = self._order(admin_user, cutting_user, operator_user, "ORD-BULK-2")
+        resp = auth_client(admin_user).post(
+            self.URL,
+            {
+                "selection": {
+                    "mode": "ids",
+                    "ids": [str(first.id), str(second.id), str(first.id)],
+                },
+                "department": Department.CUTTING,
+                "status": "COMPLETED",
+                "note": "Batch complete",
+            },
+            format="json",
+        )
+        assert resp.status_code == 200, resp.data
+        assert resp.data["total"] == 2
+        assert resp.data["updated"] == 2
+        assert resp.data["unchanged"] == 0
+        assert resp.data["skipped"] == 0
+        for order in (first, second):
+            order.refresh_from_db()
+            assert order.cutting_status == "COMPLETED"
+            assert order.operator_status == "PENDING"
+            assert (
+                ProductionStatusHistory.objects.filter(
+                    order=order, department=Department.CUTTING
+                ).count()
+                == 1
+            )
+
+    def test_matching_mode_respects_filters_and_exclusions(
+        self, admin_user, cutting_user, operator_user
+    ):
+        complete = self._order(
+            admin_user,
+            cutting_user,
+            operator_user,
+            "ORD-BULK-FILTER-1",
+            cutting_status="COMPLETED",
+        )
+        pending = self._order(
+            admin_user, cutting_user, operator_user, "ORD-BULK-FILTER-2"
+        )
+        excluded = self._order(
+            admin_user, cutting_user, operator_user, "ORD-BULK-FILTER-3"
+        )
+        resp = auth_client(admin_user).post(
+            f"{self.URL}?cutting_status=PENDING",
+            {
+                "selection": {
+                    "mode": "matching",
+                    "excluded_ids": [str(excluded.id)],
+                },
+                "department": Department.CUTTING,
+                "status": "COMPLETED",
+            },
+            format="json",
+        )
+        assert resp.status_code == 200, resp.data
+        # Two orders match, but one is excluded, so the resolved set is one.
+        assert resp.data["total"] == 1
+        assert resp.data["updated"] == 1
+
+        for order in (complete, pending, excluded):
+            order.refresh_from_db()
+        assert complete.cutting_status == "COMPLETED"
+        assert pending.cutting_status == "COMPLETED"
+        assert excluded.cutting_status == "PENDING"
+
+    def test_same_status_is_counted_as_unchanged_without_history(
+        self, admin_user, cutting_user, operator_user
+    ):
+        done = self._order(
+            admin_user,
+            cutting_user,
+            operator_user,
+            "ORD-BULK-NOOP",
+            cutting_status="COMPLETED",
+        )
+        resp = auth_client(admin_user).post(
+            self.URL,
+            {
+                "selection": {"mode": "ids", "ids": [str(done.id)]},
+                "department": Department.CUTTING,
+                "status": "COMPLETED",
+            },
+            format="json",
+        )
+        assert resp.status_code == 200
+        assert resp.data["updated"] == 0
+        assert resp.data["unchanged"] == 1
+        assert resp.data["skipped"] == 0
+        assert not ProductionStatusHistory.objects.filter(
+            order=done, department=Department.CUTTING
+        ).exists()
+
+    def test_employee_cannot_update_an_unassigned_department(
+        self, admin_user, cutting_user, operator_user
+    ):
+        order = self._order(admin_user, cutting_user, operator_user, "ORD-BULK-RBAC")
+        resp = auth_client(operator_user).post(
+            self.URL,
+            {
+                "selection": {"mode": "ids", "ids": [str(order.id)]},
+                "department": Department.CUTTING,
+                "status": "COMPLETED",
+            },
+            format="json",
+        )
+        assert resp.status_code == 200, resp.data
+        assert resp.data["total"] == 1
+        assert resp.data["updated"] == 0
+        assert resp.data["skipped"] == 1
+        assert resp.data["failures"][0]["order_id"] == str(order.id)
+        order.refresh_from_db()
+        assert order.cutting_status == "PENDING"
+
+    def test_out_of_scope_orders_are_not_touched(
+        self, admin_user, cutting_user, operator_user
+    ):
+        mine = self._order(admin_user, cutting_user, operator_user, "ORD-BULK-MINE")
+        other_cutter = grant_role(
+            User.objects.create_user(
+                username="bulk-cutter",
+                password="x",
+                employee_code="CUT-777",
+                full_name="Bulk Cutter",
+            ),
+            "CUTTING_MAN",
+        )
+        theirs = self._order(
+            admin_user, other_cutter, operator_user, "ORD-BULK-THEIRS"
+        )
+        resp = auth_client(cutting_user).post(
+            self.URL,
+            {
+                "selection": {
+                    "mode": "ids",
+                    "ids": [str(mine.id), str(theirs.id)],
+                },
+                "department": Department.CUTTING,
+                "status": "COMPLETED",
+            },
+            format="json",
+        )
+        assert resp.status_code == 200, resp.data
+        assert resp.data["total"] == 1
+        assert resp.data["updated"] == 1
+        theirs.refresh_from_db()
+        assert theirs.cutting_status == "PENDING"
+
+    def test_selection_size_is_capped(
+        self, admin_user, cutting_user, operator_user, monkeypatch
+    ):
+        from apps.orders import views as order_views
+
+        monkeypatch.setattr(order_views, "MAX_BULK_STATUS_ORDERS", 0)
+        self._order(admin_user, cutting_user, operator_user, "ORD-BULK-CAP")
+        resp = auth_client(admin_user).post(
+            self.URL,
+            {
+                "selection": {"mode": "matching"},
+                "department": Department.CUTTING,
+                "status": "COMPLETED",
+            },
+            format="json",
+        )
+        assert resp.status_code == 400
+        assert "selection" in resp.data["detail"]
+
+    def test_invalid_status_is_a_validation_error(self, admin_user, order):
+        resp = auth_client(admin_user).post(
+            self.URL,
+            {
+                "selection": {"mode": "ids", "ids": [str(order.id)]},
+                "department": Department.CUTTING,
+                "status": "DONE",
+            },
+            format="json",
+        )
+        assert resp.status_code == 400
+        assert "status" in resp.data["errors"]
+
+    def test_requires_production_update_permission(self, db):
+        user = User.objects.create_user(
+            username="bulk-noperm",
+            password="x",
+            employee_code="NOP-777",
+            full_name="Bulk No Perm",
+        )
+        resp = auth_client(user).post(
+            self.URL,
+            {
+                "selection": {"mode": "matching"},
+                "department": Department.CUTTING,
+                "status": "COMPLETED",
+            },
+            format="json",
+        )
+        assert resp.status_code == 403

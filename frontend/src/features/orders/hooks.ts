@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import * as React from "react"
 
 import { employeesApi } from "@/features/employees/api"
 import type { Employee } from "@/features/employees/types"
@@ -7,10 +8,14 @@ import type { DepartmentCode } from "@/lib/api/types"
 import { ordersApi } from "./api"
 import type {
   AssignInput,
+  BulkStatusInput,
+  CombinedOrderCreateInput,
+  ImagePreviewInput,
   NoteCreateInput,
   Order,
   OrderCreateInput,
   OrderListParams,
+  SelectionResolveInput,
   StatusUpdateInput,
 } from "./types"
 
@@ -24,6 +29,8 @@ export const orderKeys = {
     ["orders", "detail", id, "history", page] as const,
   notes: (id: string, page: number) =>
     ["orders", "detail", id, "notes", page] as const,
+  selection: (params: OrderListParams, input: SelectionResolveInput) =>
+    ["orders", "selection", params, input] as const,
 }
 
 export function useOrders(params: OrderListParams) {
@@ -40,6 +47,26 @@ export function useOrder(id: string | undefined) {
     queryKey: orderKeys.detail(id ?? ""),
     queryFn: () => ordersApi.get(id as string),
     enabled: Boolean(id),
+  })
+}
+
+/**
+ * Authoritative count for a selection.
+ *
+ * Only "all matching orders" needs this: the count of a filtered set is decided
+ * server-side, and it changes when the user excludes individual orders. The
+ * endpoint is the same one a future bulk action would resolve, so the UI and the
+ * action can never disagree about what is selected.
+ */
+export function useResolvedSelection(
+  params: OrderListParams,
+  input: SelectionResolveInput,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: orderKeys.selection(params, input),
+    queryFn: () => ordersApi.selection(params, input),
+    enabled,
   })
 }
 
@@ -89,6 +116,82 @@ export function useCreateOrder() {
   })
 }
 
+/** Separate Orders mode keeps one request per image. */
+export function useCreateCombinedOrder() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: CombinedOrderCreateInput) => ordersApi.createCombined(input),
+    onSuccess: () => invalidateOrder(queryClient),
+  })
+}
+
+/** Append images to an existing order (never creates another order). */
+export function useAddOrderImages(id: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (images: File[]) => ordersApi.addImages(id, images),
+    onSuccess: () => invalidateOrder(queryClient, id),
+  })
+}
+
+export function useReplaceOrderImage(id: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ imageId, file }: { imageId: string; file: File }) =>
+      ordersApi.replaceImage(id, imageId, file),
+    onSuccess: () => invalidateOrder(queryClient, id),
+  })
+}
+
+export function useDeleteOrderImage(id: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (imageId: string) => ordersApi.deleteImage(id, imageId),
+    onSuccess: () => invalidateOrder(queryClient, id),
+  })
+}
+
+/** Delays a rapidly changing value (used to debounce preview requests). */
+export function useDebouncedValue<T>(value: T, delay = 350): T {
+  const [debounced, setDebounced] = React.useState(value)
+  React.useEffect(() => {
+    const timer = window.setTimeout(() => setDebounced(value), delay)
+    return () => window.clearTimeout(timer)
+  }, [value, delay])
+  return debounced
+}
+
+/**
+ * Server-rendered generated-card preview for one image.
+ *
+ * Requests are debounced and aborted when the inputs change again, and are only
+ * made once every required input is present. The query is garbage-collected
+ * immediately so its object URL cannot outlive the component that revokes it.
+ */
+export function useGeneratedPreview(input: ImagePreviewInput | null) {
+  const debounced = useDebouncedValue(input)
+  const file = debounced?.original_image
+
+  return useQuery({
+    queryKey: [
+      "orders",
+      "preview",
+      debounced?.order_number ?? null,
+      debounced?.cutting_man ?? null,
+      debounced?.operator ?? null,
+      file ? `${file.name}:${file.size}:${file.lastModified}` : null,
+    ],
+    queryFn: async ({ signal }) => {
+      const blob = await ordersApi.previewImage(debounced as ImagePreviewInput, signal)
+      return URL.createObjectURL(blob)
+    },
+    enabled: Boolean(debounced),
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 0,
+    retry: false,
+  })
+}
+
 export function useUpdateOrder(id: string) {
   const queryClient = useQueryClient()
   return useMutation({
@@ -112,6 +215,25 @@ export function useUpdateOrderStatus(id: string) {
     mutationFn: (input: StatusUpdateInput) => ordersApi.updateStatus(id, input),
     onSuccess: (order: Order) => {
       queryClient.setQueryData(orderKeys.detail(id), order)
+      void queryClient.invalidateQueries({ queryKey: ["orders"] })
+      void queryClient.invalidateQueries({ queryKey: ["reports"] })
+      void queryClient.invalidateQueries({ queryKey: ["targets"] })
+    },
+  })
+}
+
+/**
+ * Bulk status update across a resolved selection.
+ *
+ * Every order and the dashboard/report aggregates are invalidated on success,
+ * because the backend updates whichever orders the selection resolves to — not
+ * necessarily the ones on the current page.
+ */
+export function useBulkUpdateStatus(params: OrderListParams) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: BulkStatusInput) => ordersApi.bulkStatus(params, input),
+    onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["orders"] })
       void queryClient.invalidateQueries({ queryKey: ["reports"] })
       void queryClient.invalidateQueries({ queryKey: ["targets"] })

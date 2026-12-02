@@ -40,17 +40,36 @@ def generated_image_upload_to(instance, filename: str) -> str:
     return f"generated/{instance.pk}/{filename}"
 
 
+def order_image_upload_to(instance, filename: str) -> str:
+    return f"originals/{instance.order_id}/{instance.pk}/{filename}"
+
+
+def order_image_generated_upload_to(instance, filename: str) -> str:
+    return f"generated/{instance.order_id}/{instance.pk}/{filename}"
+
+
 class Order(TimeStampedUUIDModel):
     """A production order.
 
     Holds the *current* assignment (one Cutting Man, one Operator) and the two
     department statuses. Overall status is derived and never set by clients.
+
+    Images live in the :class:`OrderImage` child table (one row per image, so a
+    combined order can own several). ``original_image`` / ``generated_image``
+    are the pre-combined-order scalar fields: they are retained so historical
+    rows and existing API consumers keep working, and are only populated for
+    single-image orders. New code always reads ``images`` and falls back to the
+    legacy fields for old rows (see ``OrderSerializer`` / ``primary_image``).
     """
 
     order_number = models.CharField(max_length=64, unique=True, db_index=True)
-    original_image = models.ImageField(upload_to=original_image_upload_to)
+    # Nullable now that combined orders store every image in ``OrderImage``.
+    # Historical rows keep their value; it is never cleared by a migration.
+    original_image = models.ImageField(
+        upload_to=original_image_upload_to, max_length=255, null=True, blank=True
+    )
     generated_image = models.ImageField(
-        upload_to=generated_image_upload_to, null=True, blank=True
+        upload_to=generated_image_upload_to, max_length=255, null=True, blank=True
     )
 
     cutting_man = models.ForeignKey(
@@ -139,6 +158,42 @@ class Order(TimeStampedUUIDModel):
     @property
     def is_completed(self) -> bool:
         return self.overall_status == OverallStatus.COMPLETED
+
+
+class OrderImage(TimeStampedUUIDModel):
+    """One image belonging to an order.
+
+    A separate order has exactly one row; a combined order has one row per
+    uploaded image. Each row owns its own generated card, derived from its own
+    original with the order's shared order number and assignees, so every image
+    is individually downloadable and independently regenerable.
+
+    ``position`` is a stable, zero-based display order. ``original_filename``
+    keeps the client's filename for display/download context; the stored path
+    is keyed on the immutable order/image UUIDs, never on client input.
+    """
+
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="images")
+    original_image = models.ImageField(
+        upload_to=order_image_upload_to, max_length=255
+    )
+    generated_image = models.ImageField(
+        upload_to=order_image_generated_upload_to,
+        max_length=255,
+        null=True,
+        blank=True,
+    )
+    position = models.PositiveIntegerField(default=0)
+    original_filename = models.CharField(max_length=255, blank=True, default="")
+
+    class Meta:
+        ordering = ["position", "created_at", "id"]
+        indexes = [
+            models.Index(fields=["order", "position"]),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.order_id} image {self.position}"
 
 
 class AssignmentHistory(models.Model):

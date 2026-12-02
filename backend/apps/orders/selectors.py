@@ -18,8 +18,43 @@ def orders_for_user(user) -> QuerySet[Order]:
     are both safe. A user-level restriction is applied as an additional ``AND``
     filter and can therefore only narrow the result.
     """
-    base = Order.objects.select_related("cutting_man", "operator", "created_by")
+    base = Order.objects.select_related(
+        "cutting_man", "operator", "created_by"
+    ).prefetch_related("images")
     return EffectiveAccess(user).filter_queryset("orders.view_order", base)
+
+
+def resolve_selection(queryset, *, mode, ids=(), excluded_ids=()):
+    """Resolve a validated multi-order selection against a scoped queryset.
+
+    Returns ``(queryset, selected_ids, rejected_ids)``.
+
+    - ``mode="ids"``: the queryset is restricted to the requested ids that both
+      exist and are visible to the caller. Ids outside the caller's scope are
+      returned as ``rejected_ids``; duplicates are counted once; ``selected_ids``
+      preserves the request order. ``excluded_ids`` are then subtracted.
+    - ``mode="matching"``: the queryset is returned minus ``excluded_ids``.
+      ``selected_ids`` is ``None`` because the caller's filters define the set.
+
+    Both branches start from ``queryset`` — callers must already have applied
+    access scoping, so an inaccessible order can never be selected or acted on.
+    """
+    excluded = set(excluded_ids or ())
+
+    if mode == "ids":
+        requested = list(dict.fromkeys(ids or ()))
+        accessible = set(
+            queryset.filter(pk__in=requested).values_list("pk", flat=True)
+        )
+        selected = [
+            pk for pk in requested if pk in accessible and pk not in excluded
+        ]
+        rejected = [str(pk) for pk in requested if pk not in accessible]
+        return queryset.filter(pk__in=selected), selected, rejected
+
+    if excluded:
+        queryset = queryset.exclude(pk__in=excluded)
+    return queryset, None, []
 
 
 def order_assignments(order: Order) -> QuerySet:

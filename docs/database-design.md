@@ -99,12 +99,35 @@ Custom user extending `AbstractUser`, UUID PK. Fields: `full_name`,
 
 ### Order (`orders.Order`)
 - `order_number` — unique, admin-supplied.
-- `original_image` — uploaded order card (never modified).
-- `generated_image` — derived overlay image (null until generated).
+- `original_image`, `generated_image` — **legacy scalar image fields**. Retained
+  for historical rows and existing consumers; populated only for single-image
+  orders and point at the same stored files as the first `OrderImage` (no
+  duplicated upload). Nullable since combined orders store images only in
+  `OrderImage`.
 - `cutting_man`, `operator` — current assignees (FK → User, role-validated).
 - `cutting_status`, `operator_status` — PENDING / COMPLETED.
 - `overall_status` — **derived**, never set by clients.
 - `created_by` — FK → User.
+
+### OrderImage (`orders.OrderImage`)
+One row per image belonging to an order.
+- `order` — FK → Order (`related_name="images"`, cascade delete).
+- `original_image` — uploaded image, never modified (path keyed on UUIDs).
+- `generated_image` — derived overlay card for this image.
+- `position` — stable zero-based display order.
+- `original_filename` — client filename at upload (display/download context).
+- `created_at`, `updated_at` — timestamps.
+
+A separate order has exactly one row; a combined order has one row per uploaded
+image. `OrderSerializer` exposes `images[]` and `image_count`, and keeps
+`original_image` / `generated_image` as the first image for compatibility.
+
+**Migration strategy (`0003_orderimage`):** create the table, widen the legacy
+image columns to 255 characters, then backfill one `OrderImage` per historical
+order by copying the stored **file names only** (no files written or moved, no
+rows deleted). Legacy columns and files stay in place, so old rows/API consumers
+remain valid; the reverse migration is a no-op to avoid dropping combined-order
+images. Applying the migration is additive and does not modify existing files.
 
 ### AssignmentHistory (`orders.AssignmentHistory`)
 Immutable log of every assignment/reassignment: order, department,

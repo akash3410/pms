@@ -87,16 +87,88 @@ reassigns silently. Non-role fields (`full_name`, `employee_code`, `email`,
 | Method | URL | Role | Notes |
 |--------|-----|------|-------|
 | GET | `/api/v1/orders/` | ADMIN: all; employee: assigned only | list |
-| POST | `/api/v1/orders/` | ADMIN | multipart: image + cutting_man + operator + order_number |
-| GET | `/api/v1/orders/{id}/` | ADMIN or assignee | retrieve |
-| PATCH | `/api/v1/orders/{id}/` | ADMIN | update non-status fields |
-| GET | `/api/v1/orders/{id}/original-image/` | ADMIN or assignee | stream original image bytes |
-| GET | `/api/v1/orders/{id}/generated-image/` | ADMIN or assignee | stream generated card image bytes |
+| POST | `/api/v1/orders/` | ADMIN | Separate Orders: multipart `original_image` + `cutting_man` + `operator` + `order_number` → one order |
+| POST | `/api/v1/orders/combined/` | ADMIN | Single Combined Order: multipart repeated `images` + one `order_number` + assignees → **one** order owning every image (up to 20) |
+| POST | `/api/v1/orders/preview-image/` | `orders.create_order` | render a generated card preview; writes no rows/files |
+| GET | `/api/v1/orders/{id}/` | ADMIN or assignee | retrieve (includes `images[]`, `image_count`) |
+| PATCH | `/api/v1/orders/{id}/` | ADMIN | update order number / replace the first image; regenerates cards |
+| GET | `/api/v1/orders/{id}/images/` | `orders.view_media` | list the order's images |
+| POST | `/api/v1/orders/{id}/images/` | `orders.edit_order` | append images to this same order (multipart repeated `images`) |
+| PATCH | `/api/v1/orders/{id}/images/{image_id}/` | `orders.edit_order` | replace one original and regenerate its card |
+| DELETE | `/api/v1/orders/{id}/images/{image_id}/` | `orders.edit_order` | remove one image; the last image cannot be removed |
+| GET | `/api/v1/orders/{id}/images/{image_id}/original-image/` | ADMIN or assignee | stream one original image |
+| GET | `/api/v1/orders/{id}/images/{image_id}/generated-image/` | ADMIN or assignee | stream one generated card |
+| GET | `/api/v1/orders/{id}/original-image/` | ADMIN or assignee | primary original (legacy-compatible) |
+| GET | `/api/v1/orders/{id}/generated-image/` | ADMIN or assignee | primary generated card (legacy-compatible) |
+| POST | `/api/v1/orders/selection/` | any `orders.view_order` holder | resolve a selection into an authoritative, scoped set |
+| POST | `/api/v1/orders/bulk-status/` | `production.update_status` | update one department status across a resolved selection |
 
-Both image endpoints accept `?download=1`, which answers with
+Both legacy image endpoints accept `?download=1`, which answers with
 `Content-Disposition: attachment` and a readable filename
-(`<order_number>-generated.png` / `<order_number>-original.<ext>`). Without it
-the image streams inline, which is what the in-app preview uses.
+(`<order_number>-generated.png` / `<order_number>-original.<ext>`). Per-image
+endpoints accept it too and use `<order_number>-<position+1>-generated.png` /
+`-original.<ext>`. Without it the image streams inline, which is what the in-app
+preview uses. The frontend's "Download all" calls these endpoints once per
+generated image (sequentially, individually — no ZIP).
+
+`POST /orders/combined/` and `POST /orders/preview-image/` validate the order
+number, every image (type, size, pixel/dimension caps, real decode) and both
+assignees on the backend. Combined creation is atomic: a failure on any image
+rolls back the order and removes the files already written. A concurrent
+duplicate order number returns a field-level `400` instead of a `500`.
+
+`POST /orders/preview-image/` returns `image/png` and creates no Order,
+OrderImage, AssignmentHistory or ProductionStatusHistory rows; it keeps the
+rendered bytes in memory (no media file). The response is `private, no-store`.
+
+`POST /api/v1/orders/selection/` lets the client select many orders without the
+server ever trusting a client-side count. It is scoped exactly like the list
+endpoint (`orders.view_order`: role scopes + user-level restrictions, applied in
+SQL), so an order outside the caller's access can never be selected or counted.
+
+```json
+{"mode": "ids", "ids": ["<uuid>"], "excluded_ids": [], "include_ids": false}
+{"mode": "matching", "excluded_ids": ["<uuid>"]}
+```
+
+- `mode="ids"` validates explicit ids. Duplicates count once; nonexistent or
+  out-of-scope ids are returned in `rejected_ids` and never counted. Malformed
+  UUIDs are a `400`, and more than 1000 ids in one request is a `400`.
+- `mode="matching"` resolves every order matching the request's own query
+  string (`search`, `overall_status`, `cutting_status`, `operator_status`,
+  `ordering`), minus `excluded_ids`. Pagination parameters do not affect the
+  count. This is the scalable "select all matching orders" strategy: the browser
+  stores exclusions, not one id per matching order.
+- The response is `{mode, count, ids, rejected_ids, truncated}`. `count` is always
+  authoritative; `ids` is an optional bounded preview (200) used for inspection,
+  and `truncated` says whether that preview was cut short. Bulk actions
+  re-resolve the same input server-side instead of reading `ids` back.
+
+`POST /api/v1/orders/bulk-status/` applies one department status to a selection.
+The request repeats the list filters in its query string (for `matching` mode)
+and nests the same selection payload:
+
+```json
+{
+  "selection": {"mode": "matching", "excluded_ids": ["<uuid>"]},
+  "department": "CUTTING",
+  "status": "COMPLETED",
+  "note": "end of shift"
+}
+```
+
+- The selection is resolved against the caller's `orders.view_order` scope, so
+  only visible orders can be affected. Each order is then updated through the
+  normal production service, which enforces `production.update_status` and the
+  assignee/department rules independently.
+- The response is `{total, updated, unchanged, skipped, failures}`. `updated`
+  counts genuine transitions, `unchanged` counts orders already at the requested
+  status (accepted no-ops, no history row), and `skipped` counts orders the caller
+  could not act on. `failures` is a bounded preview (`order_id`, `detail`); the
+  counts are never truncated.
+- Each order commits in its own transaction: a skipped order does not roll back
+  the rest. A selection larger than 1000 orders is rejected with a `400` asking
+  the caller to narrow the filters.
 
 ### Assignment
 | Method | URL | Role | Notes |
