@@ -29,12 +29,13 @@ from apps.rbac.permissions import RBACPermission
 from common.enums import Department
 from common.exceptions import BusinessRuleError
 
-from .models import Order, OrderImage
+from .models import Order, OrderImage, Task
 from .selectors import order_assignments, orders_for_user, resolve_selection
 from .serializers import (
     MAX_BULK_STATUS_ORDERS,
     AssignmentHistorySerializer,
     AssignmentSerializer,
+    BatchOrderCreateSerializer,
     CombinedOrderCreateSerializer,
     OrderBulkStatusResultSerializer,
     OrderBulkStatusSerializer,
@@ -47,11 +48,13 @@ from .serializers import (
     OrderSelectionSerializer,
     OrderSerializer,
     OrderUpdateSerializer,
+    TaskSerializer,
 )
 from .services import (
     _generate_and_attach_image,
     add_order_images,
     assign_employee,
+    create_batch_orders_safely,
     create_combined_order_safely,
     create_order_safely,
     delete_order_image,
@@ -81,6 +84,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         "list": "orders.view_order",
         "retrieve": "orders.view_order",
         "create": "orders.create_order",
+        "create_batch": "orders.create_order",
         "create_combined": "orders.create_order",
         "preview_image": "orders.create_order",
         "update": "orders.edit_order",
@@ -131,6 +135,8 @@ class OrderViewSet(viewsets.ModelViewSet):
     def get_serializer_class(self):
         if self.action == "create":
             return OrderCreateSerializer
+        if self.action == "create_batch":
+            return BatchOrderCreateSerializer
         if self.action == "create_combined":
             return CombinedOrderCreateSerializer
         if self.action in {"update", "partial_update"}:
@@ -153,6 +159,43 @@ class OrderViewSet(viewsets.ModelViewSet):
             return Response({"detail": exc.detail}, status=status.HTTP_400_BAD_REQUEST)
         return Response(
             OrderSerializer(order, context={"request": request}).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+    @extend_schema(request=BatchOrderCreateSerializer, responses={201: OpenApiTypes.OBJECT})
+    @action(detail=False, methods=["post"], url_path="batch")
+    def create_batch(self, request):
+        """Create several independent Orders under exactly ONE Task.
+
+        One form submission is one Task, regardless of how many Separate Orders
+        it produces. Each item is attempted independently: duplicates and other
+        per-item errors are reported in ``failures`` while still returning the
+        orders that succeeded under the shared Task. When nothing succeeds no
+        Task is created (``task`` is ``null``).
+        """
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        try:
+            task, orders, failures = create_batch_orders_safely(
+                order_numbers=data["order_numbers"],
+                images=data["images"],
+                cutting_man=data["cutting_man"],
+                operator=data["operator"],
+                created_by=request.user,
+            )
+        except BusinessRuleError as exc:
+            return Response({"detail": exc.detail}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            {
+                "task": TaskSerializer(task, context={"request": request}).data
+                if task is not None
+                else None,
+                "orders": OrderSerializer(
+                    orders, many=True, context={"request": request}
+                ).data,
+                "failures": failures,
+            },
             status=status.HTTP_201_CREATED,
         )
 
@@ -736,3 +779,29 @@ class OrderViewSet(viewsets.ModelViewSet):
             return self.get_paginated_response(serializer.data)
         serializer = OrderNoteSerializer(queryset, many=True)
         return Response(serializer.data)
+
+class TaskViewSet(viewsets.ReadOnlyModelViewSet):
+    """Task management.
+
+    Tasks are grouping/container entities for Orders. They do NOT own production
+    assignments, production statuses, completion records, or employee targets.
+    All production-related business logic remains at the Order level.
+    """
+
+    serializer_class = TaskSerializer
+    permission_classes = [IsAuthenticated, IsActiveUser, RBACPermission]
+    permission_map = {
+        "list": "orders.view_order",
+        "retrieve": "orders.view_order",
+    }
+    http_method_names = ["get", "head", "options"]
+    filterset_fields = ["creation_mode"]
+    search_fields = ["task_number", "orders__order_number"]
+    ordering_fields = ["created_at", "task_number"]
+    ordering = ["-created_at"]
+
+    def get_queryset(self):
+        # During OpenAPI schema generation there is no real user.
+        if getattr(self, "swagger_fake_view", False):
+            return Task.objects.none()
+        return Task.objects.select_related("created_by").prefetch_related("orders__images").order_by("-created_at")

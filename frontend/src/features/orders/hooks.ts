@@ -8,6 +8,7 @@ import type { DepartmentCode } from "@/lib/api/types"
 import { ordersApi } from "./api"
 import type {
   AssignInput,
+  BatchOrderCreateInput,
   BulkStatusInput,
   CombinedOrderCreateInput,
   ImagePreviewInput,
@@ -46,6 +47,29 @@ export function useOrder(id: string | undefined) {
   return useQuery({
     queryKey: orderKeys.detail(id ?? ""),
     queryFn: () => ordersApi.get(id as string),
+    enabled: Boolean(id),
+  })
+}
+
+export interface TaskListParams {
+  page?: number
+  page_size?: number
+  search?: string
+  ordering?: string
+  creation_mode?: "separate" | "combined" | "single"
+}
+
+export function useListTasks(params: TaskListParams = {}) {
+  return useQuery({
+    queryKey: ["tasks", "list", params],
+    queryFn: () => ordersApi.listTasks(params),
+  })
+}
+
+export function useTask(id: string | undefined) {
+  return useQuery({
+    queryKey: ["tasks", "detail", id],
+    queryFn: () => ordersApi.getTask(id as string),
     enabled: Boolean(id),
   })
 }
@@ -116,7 +140,19 @@ export function useCreateOrder() {
   })
 }
 
-/** Separate Orders mode keeps one request per image. */
+/** Separate Orders mode: one request, one Task, one order per image. */
+export function useCreateBatchOrders() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: BatchOrderCreateInput) => ordersApi.createBatch(input),
+    onSuccess: () => {
+      invalidateOrder(queryClient)
+      void queryClient.invalidateQueries({ queryKey: ["tasks"] })
+    },
+  })
+}
+
+/** Combined mode: several images as one order, grouped by its own Task. */
 export function useCreateCombinedOrder() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -205,7 +241,10 @@ export function useAssignOrder(id: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (input: AssignInput) => ordersApi.assign(id, input),
-    onSuccess: () => invalidateOrder(queryClient, id),
+    onSuccess: () => {
+      invalidateOrder(queryClient, id)
+      void queryClient.invalidateQueries({ queryKey: ["tasks"] })
+    },
   })
 }
 
@@ -216,6 +255,7 @@ export function useUpdateOrderStatus(id: string) {
     onSuccess: (order: Order) => {
       queryClient.setQueryData(orderKeys.detail(id), order)
       void queryClient.invalidateQueries({ queryKey: ["orders"] })
+      void queryClient.invalidateQueries({ queryKey: ["tasks"] })
       void queryClient.invalidateQueries({ queryKey: ["reports"] })
       void queryClient.invalidateQueries({ queryKey: ["targets"] })
     },

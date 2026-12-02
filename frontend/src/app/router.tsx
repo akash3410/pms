@@ -125,6 +125,14 @@ const EmailSettingsPage = lazyPage(
   () => import("@/features/settings/pages/email-settings-page"),
   "EmailSettingsPage",
 )
+const TaskListPage = lazyPage(
+  () => import("@/features/orders/pages/task-list-page"),
+  "TaskListPage",
+)
+const TaskDetailsPage = lazyPage(
+  () => import("@/features/orders/pages/task-details-page"),
+  "TaskDetailsPage",
+)
 
 function RouteFallback() {
   return (
@@ -345,6 +353,23 @@ export function AppRouter() {
             element={
               <RequirePermission permission={["audit_logs.view_logs"]}>
                 <AuditLogsPage />
+              </RequirePermission>
+            }
+          />
+
+          <Route
+            path="tasks"
+            element={
+              <RequirePermission permission={["orders.view_order"]}>
+                <TaskListPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="tasks/:taskId"
+            element={
+              <RequirePermission permission={["orders.view_order"]}>
+                <TaskDetailsPage />
               </RequirePermission>
             }
           />

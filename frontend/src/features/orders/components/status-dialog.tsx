@@ -20,6 +20,12 @@ import type { Order } from "@/features/orders/types"
 import { normalizeError } from "@/lib/api/errors"
 import type { DepartmentCode, ProductionStatus } from "@/lib/api/types"
 
+/** The subset of an order these controls read; list items satisfy it too. */
+type StatusableOrder = Pick<
+  Order,
+  "id" | "order_number" | "cutting_man" | "operator" | "cutting_status" | "operator_status"
+>
+
 /**
  * Update one department's production status.
  *
@@ -34,7 +40,7 @@ export function StatusUpdateDialog({
   open,
   onOpenChange,
 }: {
-  order: Order
+  order: StatusableOrder
   department: DepartmentCode
   open: boolean
   onOpenChange: (open: boolean) => void

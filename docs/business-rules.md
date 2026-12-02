@@ -37,6 +37,56 @@ An ADMIN cannot be assigned as Cutting Man or Operator.
    - The pre-submission preview endpoint uses this same renderer, so a preview
      and the stored card are produced by identical code.
 
+## Task-based Order Grouping
+
+A **Task** is a grouping/container entity that organizes Orders created through
+a single order creation operation. It provides centralized access to all
+associated Orders and their images.
+
+### Task rules
+
+1. **Task is NOT a production unit.** Order remains the only production entity.
+2. **Task does NOT own:** Cutting Man assignment, Operator assignment, production
+   status, completion status, production history, assignment history, completion
+   credits, or employee targets.
+3. **Task aggregate summaries are derived** from associated Orders, not
+   independently maintained.
+4. **Task must never be counted as an additional Order** in production reports,
+   dashboards, employee performance, targets, or My Work.
+5. **Task must never generate its own completion credit.**
+6. **Task must never independently assign work** to Cutting Man or Operator.
+
+### Task creation rules
+
+- One Task is created automatically per **submission** of the Order Creation
+  form, never per image and never inside the per-order loop.
+- **Separate Orders mode**: 1 Task → N Orders (each Order is independent). The
+  whole batch is submitted in one request and every successfully created Order
+  references that one Task.
+- Partial failure keeps the rule: one Task, only the successful Orders belong to
+  it, and failures are reported per item without creating extra Tasks.
+- **Combined Order mode**: 1 Task → 1 Order (with N images).
+- **Single Order mode**: 1 Task → 1 Order (with 1 image).
+- Empty Tasks are never created (if no Order is successfully created, no Task).
+
+### Task number
+
+- Unique human-readable identifier: `TASK-0001`, `TASK-0002`, etc.
+- Auto-generated server-side with concurrency safety (IntegrityError retry).
+- Separate from Order Number sequence.
+
+### Historical orders
+
+- Orders created before Task existed have `task = NULL`.
+- They remain fully accessible and functional.
+- No artificial Tasks are created for historical Orders.
+
+### Navigation
+
+- After successful Order creation, redirect to the Task Details page.
+- Task Details provides centralized access to all associated Orders and images.
+- Individual Order Details remains fully functional (Task is additional layer).
+
 ## Order creation modes
 
 Both modes are available in the same Order Creation form and are equally

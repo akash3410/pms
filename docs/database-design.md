@@ -8,6 +8,8 @@ designed to **preserve history** (soft deactivation, immutable history tables).
 ```mermaid
 erDiagram
     USER ||--o{ ORDER : "creates"
+    USER ||--o{ TASK : "creates"
+    TASK ||--o{ ORDER : "groups"
     USER ||--o{ ASSIGNMENT_HISTORY : "assigned_by"
     USER ||--o{ PRODUCTION_STATUS_HISTORY : "performs"
     USER ||--o{ ORDER_NOTE : "authors"
@@ -128,6 +130,26 @@ order by copying the stored **file names only** (no files written or moved, no
 rows deleted). Legacy columns and files stay in place, so old rows/API consumers
 remain valid; the reverse migration is a no-op to avoid dropping combined-order
 images. Applying the migration is additive and does not modify existing files.
+
+### Task (`orders.Task`)
+
+A grouping/container entity for Orders created through a single order creation
+operation. Tasks do NOT own production assignments, statuses, completion records,
+or employee targets — all production logic remains at the Order level.
+
+- `id` — UUID primary key.
+- `task_number` — unique human-readable identifier (TASK-XXXX format).
+- `creation_mode` — `separate`, `combined`, or `single`.
+- `created_by` — FK → User.
+- `created_at`, `updated_at` — timestamps.
+
+### Task → Order relationship
+
+- `Order.task` — nullable FK → Task (`on_delete=SET_NULL`, `related_name="orders"`).
+- One Task can contain multiple Orders.
+- One Order belongs to at most one Task.
+- Historical Orders (created before Task existed) have `task = NULL`.
+- The relationship is backward-compatible: nullable FK with SET_NULL.
 
 ### AssignmentHistory (`orders.AssignmentHistory`)
 Immutable log of every assignment/reassignment: order, department,

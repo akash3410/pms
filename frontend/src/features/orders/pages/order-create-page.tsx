@@ -45,10 +45,11 @@ import {
 } from "@/features/orders/batch"
 import {
   useAssigneeOptions,
+  useCreateBatchOrders,
   useCreateCombinedOrder,
-  useCreateOrder,
   useGeneratedPreview,
 } from "@/features/orders/hooks"
+import type { BatchOrderCreateResult } from "@/features/orders/types"
 import { normalizeError } from "@/lib/api/errors"
 
 const schema = z.object({
@@ -181,7 +182,7 @@ function GeneratedPreview({
 
 export function OrderCreatePage() {
   const navigate = useNavigate()
-  const createOrder = useCreateOrder()
+  const createBatchOrders = useCreateBatchOrders()
   const createCombinedOrder = useCreateCombinedOrder()
   const [mode, setMode] = React.useState<CreationMode>("separate")
   const [drafts, setDrafts] = React.useState<DraftImage[]>([])
@@ -293,7 +294,7 @@ export function OrderCreatePage() {
         return
       }
 
-      setProgress({ done: 0, total: 1 })
+              setProgress({ done: 0, total: 1 })
       try {
         const order = await createCombinedOrder.mutateAsync({
           order_number: values.order_number.trim(),
@@ -304,8 +305,9 @@ export function OrderCreatePage() {
         toast.success(
           `Order ${order.order_number} created with ${drafts.length} image(s).`,
         )
-        navigate(`/orders/${order.id}`, { replace: true })
+        navigate(order.task ? `/tasks/${order.task}` : "/orders", { replace: true })
       } catch (error) {
+
         const apiError = normalizeError(error)
         setFormError(apiError.detail)
         setFieldErrors(apiError.fieldErrors)
@@ -328,62 +330,66 @@ export function OrderCreatePage() {
     }
     setNumberErrors({})
 
-    const created: { id: string; order_number: string }[] = []
-    const failed: { id: string; number: string; message: string }[] = []
-    let aborted = false
-
-    setProgress({ done: 0, total: drafts.length })
-    for (const [index, draft] of drafts.entries()) {
-      const orderNumber = batchNumbers[index] ?? ""
-      try {
-        const order = await createOrder.mutateAsync({
-          order_number: orderNumber,
-          original_image: draft.file,
-          cutting_man: values.cutting_man,
-          operator: values.operator,
-        })
-        created.push({ id: draft.id, order_number: order.order_number })
-      } catch (error) {
-        const apiError = normalizeError(error)
-        // Assignment errors are shared by the whole batch: stop instead of
-        // repeating the same failure once per image.
-        const sharedFields = Object.keys(apiError.fieldErrors).filter(
-          (field) => field !== "order_number" && field !== "original_image",
-        )
-        if (sharedFields.length > 0) {
-          setFormError(apiError.detail)
-          setFieldErrors(apiError.fieldErrors)
-          aborted = true
-          break
-        }
-        failed.push({ id: draft.id, number: orderNumber, message: apiError.detail })
-      }
-      setProgress({ done: index + 1, total: drafts.length })
+    // One request for the whole submission: the backend creates exactly ONE
+    // Task and one independent order per image. Sending one request per image
+    // would create one Task per image, which is the bug this replaces.
+    let result: BatchOrderCreateResult | null = null
+    setProgress({ done: 0, total: 1 })
+    try {
+      result = await createBatchOrders.mutateAsync({
+        order_numbers: batchNumbers,
+        images: drafts.map((draft) => draft.file),
+        cutting_man: values.cutting_man,
+        operator: values.operator,
+      })
+    } catch (error) {
+      // Assignment errors (and any request-level validation error) apply to the
+      // whole batch: every image stays on the form with the message shown.
+      const apiError = normalizeError(error)
+      setFormError(apiError.detail)
+      setFieldErrors(apiError.fieldErrors)
+      return
+    } finally {
+      setProgress(null)
     }
-    setProgress(null)
 
-    if (!aborted && failed.length === 0) {
-      const only = created.length === 1 ? created[0] : undefined
+    if (result.failures.length === 0 && result.task) {
       toast.success(
-        only ? `Order ${only.order_number} created.` : `${created.length} orders created.`,
+        result.orders.length === 1 && result.orders[0]
+          ? `Order ${result.orders[0].order_number} created.`
+          : `${result.orders.length} orders created under ${result.task.task_number}.`,
       )
-      navigate(only ? `/orders/${only.id}` : "/orders", { replace: true })
+      navigate(`/tasks/${result.task.id}`, { replace: true })
       return
     }
 
-    // Keep only the images that still need an order, and pin their numbers so a
-    // retry does not collide with the orders that were just created.
-    const createdIds = new Set(created.map((order) => order.id))
-    setDrafts((previous) => previous.filter((draft) => !createdIds.has(draft.id)))
+    // Partial success: keep only the images that still need an order, and pin
+    // their numbers so a retry does not collide with the committed orders.
+    const failedIds = new Set(
+      result.failures.flatMap((failure) => {
+        const draft = drafts[failure.index]
+        return draft ? [draft.id] : []
+      }),
+    )
+    setDrafts((previous) => previous.filter((draft) => failedIds.has(draft.id)))
     setNumberOverrides((previous) => {
       const next = { ...previous }
-      for (const id of createdIds) delete next[id]
-      for (const failure of failed) next[failure.id] = failure.number
+      for (const failure of result.failures) {
+        const draft = drafts[failure.index]
+        if (draft) next[draft.id] = failure.order_number
+      }
       return next
     })
-    setFailures(failed.map(({ number, message }) => ({ number, message })))
-    if (created.length > 0) {
-      toast.success(`${created.length} of ${drafts.length} orders created.`)
+    setFailures(
+      result.failures.map((failure) => ({
+        number: failure.order_number,
+        message: failure.detail,
+      })),
+    )
+    if (result.orders.length > 0) {
+      toast.success(
+        `${result.orders.length} of ${drafts.length} orders created under ${result.task?.task_number ?? "a new task"}.`,
+      )
     }
   })
 

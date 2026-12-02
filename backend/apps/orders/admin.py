@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from apps.orders.models import AssignmentHistory, Order
+from apps.orders.models import AssignmentHistory, Order, Task
 
 
 class AssignmentHistoryInline(admin.TabularInline):
@@ -20,6 +20,14 @@ class OrderAdmin(admin.ModelAdmin):
     search_fields = ("order_number",)
     readonly_fields = ("overall_status", "created_at", "updated_at", "generated_image")
     inlines = [AssignmentHistoryInline]
+
+
+@admin.register(Task)
+class TaskAdmin(admin.ModelAdmin):
+    list_display = ("task_number", "creation_mode", "created_by", "order_count", "created_at")
+    list_filter = ("creation_mode",)
+    search_fields = ("task_number",)
+    readonly_fields = ("created_at", "updated_at")
 
 
 @admin.register(AssignmentHistory)

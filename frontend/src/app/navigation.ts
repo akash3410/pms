@@ -12,6 +12,7 @@ import {
   FileBarChart2,
   HardHat,
   LayoutDashboard,
+  Layers,
   ListChecks,
   Mail,
   ScrollText,
@@ -56,6 +57,12 @@ export const NAV_SECTIONS: NavSection[] = [
         label: "Orders",
         to: "/orders",
         icon: ClipboardList,
+        permissions: ["orders.view_order"],
+      },
+      {
+        label: "Tasks",
+        to: "/tasks",
+        icon: Layers,
         permissions: ["orders.view_order"],
       },
       {

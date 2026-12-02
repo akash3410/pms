@@ -93,7 +93,7 @@ function PersonCell({ person }: { person: UserRef | null }) {
  * blob is fetched through the authenticated client instead. `download=1` asks
  * the API for a readable attachment name (e.g. `ORD-0001-generated.png`).
  */
-function DownloadImageButton({
+export function DownloadImageButton({
   src,
   baseName,
 }: {
@@ -138,7 +138,7 @@ function DownloadImageButton({
  * Downloads are sequential (browsers throttle bursts), progress is shown, and
  * failures are reported per file instead of aborting the whole run.
  */
-function DownloadAllButton({ items }: { items: DownloadItem[] }) {
+export function DownloadAllButton({ items }: { items: DownloadItem[] }) {
   const [progress, setProgress] = React.useState<{ done: number; total: number } | null>(
     null,
   )

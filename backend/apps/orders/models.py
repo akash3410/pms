@@ -6,6 +6,25 @@ from common.enums import Department, OverallStatus, ProductionStatus
 from common.models import TimeStampedUUIDModel
 
 
+def original_image_upload_to(instance, filename: str) -> str:
+    # Path is keyed on the order's immutable UUID, never the client-supplied
+    # ``order_number`` — so upload paths cannot be influenced by untrusted input
+    # even if a value slips past validation (POMS-AUDIT-004).
+    return f"originals/{instance.pk}/{filename}"
+
+
+def generated_image_upload_to(instance, filename: str) -> str:
+    return f"generated/{instance.pk}/{filename}"
+
+
+def order_image_upload_to(instance, filename: str) -> str:
+    return f"originals/{instance.order_id}/{instance.pk}/{filename}"
+
+
+def order_image_generated_upload_to(instance, filename: str) -> str:
+    return f"generated/{instance.order_id}/{instance.pk}/{filename}"
+
+
 def compute_overall_status(cutting_status: str, operator_status: str) -> str:
     """Derive overall order status from the two department statuses.
 
@@ -29,23 +48,70 @@ def compute_overall_status(cutting_status: str, operator_status: str) -> str:
     return OverallStatus.IN_PROGRESS
 
 
-def original_image_upload_to(instance, filename: str) -> str:
-    # Path is keyed on the order's immutable UUID, never the client-supplied
-    # ``order_number`` — so upload paths cannot be influenced by untrusted input
-    # even if a value slips past validation (POMS-AUDIT-004).
-    return f"originals/{instance.pk}/{filename}"
+class Task(TimeStampedUUIDModel):
+    """A grouping/container entity for Orders created through the same creation operation.
 
+    Task is NOT a production unit. It does not own Cutting Man assignments,
+    Operator assignments, production statuses, completion records, or employee targets.
+    All existing production-related business logic remains at the Order level.
 
-def generated_image_upload_to(instance, filename: str) -> str:
-    return f"generated/{instance.pk}/{filename}"
+    It provides a centralized Task Details page where admins can access and manage
+    all Orders created under that Task, while preserving existing individual Order
+    management functionality.
 
+    One Task Number per creation operation. Task Numbers are separate from Order
+    Numbers — they use their own numbering sequence.
+    """
 
-def order_image_upload_to(instance, filename: str) -> str:
-    return f"originals/{instance.order_id}/{instance.pk}/{filename}"
+    task_number = models.CharField(
+        max_length=64, unique=True, db_index=True
+    )
+    creation_mode = models.CharField(
+        max_length=20,
+        choices=[
+            ("separate", "Bulk Images → Separate Orders"),
+            ("combined", "Bulk Images → Single Combined Order"),
+            ("single", "Single Image → Single Order"),
+        ],
+        default="separate",
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="created_tasks",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["creation_mode"]),
+            models.Index(fields=["created_by", "created_at"]),
+        ]
 
-def order_image_generated_upload_to(instance, filename: str) -> str:
-    return f"generated/{instance.order_id}/{instance.pk}/{filename}"
+    def __str__(self) -> str:
+        return f"Task {self.task_number}"
+
+    @property
+    def order_count(self) -> int:
+        return self.orders.count()
+
+    @property
+    def total_images(self) -> int:
+        return sum(order.images.count() for order in self.orders.all())
+
+    def get_aggregate_status(self) -> str:
+        """Derive aggregate status from associated Orders."""
+        from common.enums import OverallStatus
+        statuses = self.orders.values_list("overall_status", flat=True)
+        if not statuses:
+            return OverallStatus.PENDING.value
+        if all(s == OverallStatus.COMPLETED.value for s in statuses):
+            return OverallStatus.COMPLETED.value
+        if all(s == OverallStatus.PENDING.value for s in statuses):
+            return OverallStatus.PENDING.value
+        return OverallStatus.IN_PROGRESS.value
 
 
 class Order(TimeStampedUUIDModel):
@@ -70,6 +136,14 @@ class Order(TimeStampedUUIDModel):
     )
     generated_image = models.ImageField(
         upload_to=generated_image_upload_to, max_length=255, null=True, blank=True
+    )
+
+    task = models.ForeignKey(
+        "Task",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="orders",
     )
 
     cutting_man = models.ForeignKey(

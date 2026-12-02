@@ -40,6 +40,7 @@ export interface Order {
   created_by: UserRef | null
   created_at: string
   updated_at: string
+  task: string | null
 }
 
 /**
@@ -102,7 +103,68 @@ export interface OrderListParams {
   operator_status?: ProductionStatus
 }
 
-/** `apps.orders.serializers.AssignmentHistorySerializer`. */
+export interface BatchOrderCreateInput {
+  /** `order_numbers[i]` belongs to `images[i]`; same length, same order. */
+  order_numbers: string[]
+  images: File[]
+  cutting_man: string
+  operator: string
+}
+
+/** One item the backend could not create; the rest of the batch still commits. */
+export interface BatchOrderFailure {
+  /** Position in the submitted `order_numbers`/`images` arrays. */
+  index: number
+  order_number: string
+  detail: string
+}
+
+export interface BatchOrderCreateResult {
+  /** The single Task grouping this submission, or null when nothing succeeded. */
+  task: TaskSummary | null
+  orders: Order[]
+  failures: BatchOrderFailure[]
+}
+
+export interface TaskListParams {
+  page?: number
+  page_size?: number
+  search?: string
+  ordering?: string
+  creation_mode?: "separate" | "combined" | "single"
+}
+
+export interface TaskSummary {
+  id: string
+  task_number: string
+  creation_mode: "separate" | "combined" | "single"
+  order_count: number
+  total_images: number
+  aggregate_status: OverallStatus
+  created_by: UserRef
+  created_at: string
+}
+
+export interface TaskDetails extends TaskSummary {
+  orders: OrderListItem[]
+}
+
+export interface OrderListItem {
+  id: string
+  order_number: string
+  /** First image URLs, kept for historical orders without OrderImage rows. */
+  original_image: string | null
+  generated_image: string | null
+  cutting_man: UserRef | null
+  operator: UserRef | null
+  cutting_status: ProductionStatus
+  operator_status: ProductionStatus
+  overall_status: OverallStatus
+  created_at: string
+  images: OrderImage[]
+ }
+
+ /** `apps.orders.serializers.AssignmentHistorySerializer`. */
 export interface AssignmentHistoryEntry {
   id: number
   department: DepartmentCode

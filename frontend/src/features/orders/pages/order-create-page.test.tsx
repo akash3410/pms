@@ -6,7 +6,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest"
 import { OrderCreatePage } from "./order-create-page"
 
 const hookMocks = vi.hoisted(() => ({
-  createOrder: vi.fn(),
+  createBatch: vi.fn(),
   createCombined: vi.fn(),
   preview: vi.fn(),
 }))
@@ -19,7 +19,10 @@ vi.mock("@/features/orders/hooks", () => ({
     error: null,
     refetch: vi.fn(),
   }),
-  useCreateOrder: () => ({ mutateAsync: hookMocks.createOrder, isPending: false }),
+  useCreateBatchOrders: () => ({
+    mutateAsync: hookMocks.createBatch,
+    isPending: false,
+  }),
   useCreateCombinedOrder: () => ({
     mutateAsync: hookMocks.createCombined,
     isPending: false,
@@ -108,6 +111,6 @@ describe("OrderCreatePage modes", () => {
 
     expect(screen.getByText("Order number is required.")).toBeInTheDocument()
     expect(hookMocks.createCombined).not.toHaveBeenCalled()
-    expect(hookMocks.createOrder).not.toHaveBeenCalled()
+    expect(hookMocks.createBatch).not.toHaveBeenCalled()
   })
 })

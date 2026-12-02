@@ -87,8 +87,9 @@ reassigns silently. Non-role fields (`full_name`, `employee_code`, `email`,
 | Method | URL | Role | Notes |
 |--------|-----|------|-------|
 | GET | `/api/v1/orders/` | ADMIN: all; employee: assigned only | list |
-| POST | `/api/v1/orders/` | ADMIN | Separate Orders: multipart `original_image` + `cutting_man` + `operator` + `order_number` → one order |
-| POST | `/api/v1/orders/combined/` | ADMIN | Single Combined Order: multipart repeated `images` + one `order_number` + assignees → **one** order owning every image (up to 20) |
+| POST | `/api/v1/orders/` | ADMIN | Single order: multipart `original_image` + `cutting_man` + `operator` + `order_number` → one order, one Task |
+| POST | `/api/v1/orders/batch/` | ADMIN | Separate Orders submission: multipart repeated `order_numbers` + repeated `images` (paired by position, up to 20) + assignees → **one** Task and one independent order per image |
+| POST | `/api/v1/orders/combined/` | ADMIN | Single Combined Order: multipart repeated `images` + one `order_number` + assignees → **one** order owning every image (up to 20), one Task |
 | POST | `/api/v1/orders/preview-image/` | `orders.create_order` | render a generated card preview; writes no rows/files |
 | GET | `/api/v1/orders/{id}/` | ADMIN or assignee | retrieve (includes `images[]`, `image_count`) |
 | PATCH | `/api/v1/orders/{id}/` | ADMIN | update order number / replace the first image; regenerates cards |
@@ -111,11 +112,22 @@ endpoints accept it too and use `<order_number>-<position+1>-generated.png` /
 preview uses. The frontend's "Download all" calls these endpoints once per
 generated image (sequentially, individually — no ZIP).
 
-`POST /orders/combined/` and `POST /orders/preview-image/` validate the order
-number, every image (type, size, pixel/dimension caps, real decode) and both
-assignees on the backend. Combined creation is atomic: a failure on any image
-rolls back the order and removes the files already written. A concurrent
-duplicate order number returns a field-level `400` instead of a `500`.
+`POST /orders/batch/` implements Separate Orders as one submission: the backend
+creates exactly **one** Task for the request and one independent order per
+image, each with its own number, assignment history and production lifecycle.
+The response is `201` with `{task, orders, failures}`. Each item is attempted in
+its own savepoint, so a duplicate number (or another per-item error) appears in
+`failures` as `{index, order_number, detail}` while the successful orders are
+still committed under the shared Task. If no item succeeds, `task` is `null` and
+no empty Task is created. Request-level errors (bad image, ineligible assignee,
+mismatched counts) return a field-level `400` and create nothing.
+
+`POST /orders/` (single), `POST /orders/batch/`, `POST /orders/combined/` and
+`POST /orders/preview-image/` validate the order number(s), every image (type,
+size, pixel/dimension caps, real decode) and both assignees on the backend.
+Single and combined creation are atomic: a failure rolls back the order and
+removes the files already written. A concurrent duplicate order number returns a
+field-level `400` instead of a `500`.
 
 `POST /orders/preview-image/` returns `image/png` and creates no Order,
 OrderImage, AssignmentHistory or ProductionStatusHistory rows; it keeps the
@@ -183,6 +195,26 @@ and nests the same selection payload:
 | GET | `/api/v1/orders/{id}/history/` | ADMIN or assignee | status history |
 | GET | `/api/v1/orders/{id}/notes/` | ADMIN or assignee | list notes |
 | POST | `/api/v1/orders/{id}/notes/` | ADMIN or assignee | `{department, body}` |
+
+### Tasks
+| Method | URL | Role | Notes |
+|--------|-----|------|-------|
+| GET | `/api/v1/tasks/` | ADMIN or employee with `orders.view_order` | list Tasks (filter/search/paginate) |
+| GET | `/api/v1/tasks/{id}/` | ADMIN or employee with `orders.view_order` | retrieve Task with associated Orders |
+
+Tasks are grouping/container entities only. They do NOT own production
+assignments, statuses, completion records, or employee targets. All production
+logic remains at the Order level.
+
+Task creation is automatic and happens at the submission level: exactly one Task
+per order-creation submission, never one per image.
+- Separate Orders mode: 1 Task → N Orders (all from the same submission)
+- Combined Order mode: 1 Task → 1 Order (with N images)
+- Single Order mode: 1 Task → 1 Order (with 1 image)
+
+Query params for list: `page`, `page_size`, `search` (Task Number or Order Number), `creation_mode` (separate/combined/single), `ordering`.
+
+Response includes computed fields: `order_count`, `total_images`, `aggregate_status` (derived from associated Orders), and `orders` (list of associated Orders).
 
 ### Targets (ADMIN)
 | Method | URL | Notes |

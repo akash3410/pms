@@ -11,12 +11,13 @@ from apps.accounts.views import (
     SystemSettingsView,
 )
 from apps.common.health import HealthCheckView
-from apps.orders.views import OrderViewSet
+from apps.orders.views import OrderViewSet, TaskViewSet
 from apps.targets.views import EmployeeTargetViewSet
 
 router = DefaultRouter()
 router.register("employees", EmployeeViewSet, basename="employee")
 router.register("orders", OrderViewSet, basename="order")
+router.register("tasks", TaskViewSet, basename="task")
 router.register("targets", EmployeeTargetViewSet, basename="target")
 router.register("invitations", InvitationViewSet, basename="invitation")
 

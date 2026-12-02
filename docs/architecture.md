@@ -33,7 +33,18 @@ HTTP request
 ## App boundaries
 
 - **accounts** — custom `User`, roles (ADMIN / CUTTING_MAN / OPERATOR), JWT auth.
-- **orders** — `Order`, child `OrderImage` rows (one original + one generated card per image), `AssignmentHistory`. A separate order owns one image; a combined order owns several, while production/targets/reports still count the `Order` once. Preview and persistence share `apps/orders/images.py`; media is served only by permission-checked endpoints.
+- **orders** — `Task` (grouping/container entity), `Order`, child `OrderImage` rows (one original + one generated card per image), `AssignmentHistory`. A separate order owns one image; a combined order owns several, while production/targets/reports still count the `Order` once. Preview and persistence share `apps/orders/images.py`; media is served only by permission-checked endpoints.
+
+### Task architecture
+
+- `Task` is a grouping/container entity only. It does NOT own production assignments, statuses, completion records, or employee targets.
+- `Order.task` is a nullable ForeignKey (SET_NULL) for backward compatibility.
+- Task Number (`TASK-XXXX`) is auto-generated server-side with concurrency safety.
+- One Task is created per order creation operation (single, separate, combined).
+- After successful Order creation, redirect to Task Details page.
+- Task Details provides centralized access to all associated Orders and images.
+- Task List page supports search/filter/sort/pagination.
+- Task aggregate summaries (order_count, total_images, aggregate_status) are derived from associated Orders.
 - **production** — department status history, problem notes, completion credits.
 - **targets** — `EmployeeTarget` + completion-credit aggregation for targets.
 - **reports** — read-only dashboard and reporting endpoints.

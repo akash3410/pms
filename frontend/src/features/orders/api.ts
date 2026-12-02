@@ -4,6 +4,8 @@ import type { Paginated } from "@/lib/api/types"
 import type {
   AssignmentHistoryEntry,
   AssignInput,
+  BatchOrderCreateInput,
+  BatchOrderCreateResult,
   BulkStatusInput,
   BulkStatusResult,
   CombinedOrderCreateInput,
@@ -19,11 +21,14 @@ import type {
   SelectionResolveInput,
   StatusHistoryEntry,
   StatusUpdateInput,
+  TaskSummary,
+  TaskDetails,
+  TaskListParams,
 } from "./types"
 
 /** Base path for one order, used by the detail queries and mutations. */
 export const orderPath = (id: string) => `/orders/${id}/`
-
+export const taskPath = (id: string) => `/tasks/${id}/`
 export const ordersApi = {
   /** GET /orders/ — results are scoped by `orders.view_order` for the caller. */
   list: (params: OrderListParams = {}) =>
@@ -68,10 +73,26 @@ export const ordersApi = {
   },
 
   /**
+   * POST /orders/batch/ — several independent orders under ONE Task.
+   *
+   * Separate Orders mode submits every image in a single request: the backend
+   * creates exactly one Task for the submission, then one independent order per
+   * image. Per-item failures are reported without discarding the successes.
+   */
+  createBatch: (input: BatchOrderCreateInput) => {
+    const form = new FormData()
+    for (const number of input.order_numbers) form.append("order_numbers", number)
+    for (const image of input.images) form.append("images", image)
+    form.append("cutting_man", input.cutting_man)
+    form.append("operator", input.operator)
+    return post<BatchOrderCreateResult>("/orders/batch/", form)
+  },
+
+  /**
    * POST /orders/combined/ — several images as ONE order.
    *
-   * Separate Orders mode keeps using `create` once per image. This endpoint is
-   * the only path where one order owns more than one image.
+   * Separate Orders mode uses `createBatch`. This endpoint is the only path
+   * where one order owns more than one image.
    */
   createCombined: (input: CombinedOrderCreateInput) => {
     const form = new FormData()
@@ -172,4 +193,20 @@ export const ordersApi = {
   /** POST /orders/{id}/notes/ */
   createNote: (id: string, input: NoteCreateInput) =>
     post<OrderNote>(`${orderPath(id)}notes/`, input),
+
+  /** GET /tasks/ — list all Tasks visible to the caller. */
+  listTasks: (params: TaskListParams = {}) =>
+    get<Paginated<TaskSummary>>("/tasks/", pruneParams({ ...params })),
+
+  /** GET /tasks/{id}/ — retrieve a single Task. */
+  getTask: (id: string) => get<TaskDetails>(taskPath(id)),
+
+  /** POST /tasks/ — create a new Task (internal, used after order creation). */
+  createTask: (creation_mode: "separate" | "combined" | "single") =>
+    post<TaskSummary>("/tasks/", { creation_mode }),
+
+  /** DELETE /tasks/{id}/ — delete a Task (admin only, with confirmation). */
+  deleteTask: (id: string) =>
+    del<void>(taskPath(id)),
 }
+

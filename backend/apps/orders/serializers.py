@@ -9,7 +9,7 @@ from apps.accounts.role_compat import active_role_codes, legacy_role_code
 from common.enums import Department, ProductionStatus
 from common.utils.file_validation import validate_image_file
 
-from .models import AssignmentHistory, Order, OrderImage
+from .models import AssignmentHistory, Order, OrderImage, Task
 from .services import resolve_assignee
 
 # ``order_number`` is the human-facing business identifier. The allowed format
@@ -131,6 +131,45 @@ class OrderImageSerializer(serializers.ModelSerializer):
         return self._url(obj, "generated") if obj.generated_image else None
 
 
+class TaskSerializer(serializers.ModelSerializer):
+    """Read representation of a Task (grouping container)."""
+
+    created_by = UserRefSerializer(read_only=True)
+    orders = serializers.SerializerMethodField()
+    order_count = serializers.SerializerMethodField()
+    total_images = serializers.SerializerMethodField()
+    aggregate_status = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Task
+        fields = [
+            "id",
+            "task_number",
+            "creation_mode",
+            "created_by",
+            "order_count",
+            "total_images",
+            "aggregate_status",
+            "orders",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = fields
+
+    def get_order_count(self, obj) -> int:
+        return obj.orders.count()
+
+    def get_orders(self, obj) -> list:
+        from .serializers import OrderSerializer
+        return OrderSerializer(obj.orders, many=True, read_only=True).data
+
+    def get_total_images(self, obj) -> int:
+        return sum(order.images.count() for order in obj.orders.all())
+
+    def get_aggregate_status(self, obj) -> str:
+        return obj.get_aggregate_status()
+
+
 class OrderSerializer(serializers.ModelSerializer):
     """Read representation of an order.
 
@@ -144,6 +183,7 @@ class OrderSerializer(serializers.ModelSerializer):
     cutting_man = UserRefSerializer(read_only=True)
     operator = UserRefSerializer(read_only=True)
     created_by = UserRefSerializer(read_only=True)
+    task = serializers.UUIDField(read_only=True, source="task.id")
     original_image = serializers.SerializerMethodField()
     generated_image = serializers.SerializerMethodField()
     images = OrderImageSerializer(many=True, read_only=True)
@@ -160,6 +200,7 @@ class OrderSerializer(serializers.ModelSerializer):
             "image_count",
             "cutting_man",
             "operator",
+            "task",
             "cutting_status",
             "operator_status",
             "overall_status",
@@ -253,6 +294,51 @@ class CombinedOrderCreateSerializer(serializers.Serializer):
         return _validate_unique_order_number(value)
 
     def validate(self, attrs):
+        attrs["cutting_man"] = _resolve_assignee_field(
+            attrs["cutting_man"], Department.CUTTING, "cutting_man"
+        )
+        attrs["operator"] = _resolve_assignee_field(
+            attrs["operator"], Department.OPERATOR, "operator"
+        )
+        return attrs
+
+
+class BatchOrderCreateSerializer(serializers.Serializer):
+    """Admin input for several independent Orders created by ONE submission.
+
+    ``order_numbers[i]`` belongs to ``images[i]``. Exactly one Task is created
+    for the whole submission; the orders stay independent (own number, own
+    assignment history, own production lifecycle). Only the number format is
+    validated here. Uniqueness is checked per item by the service so one bad
+    number does not reject the rest of the batch.
+    """
+
+    order_numbers = serializers.ListField(
+        child=serializers.CharField(max_length=64),
+        allow_empty=False,
+        max_length=MAX_COMBINED_IMAGES,
+    )
+    images = serializers.ListField(
+        child=serializers.ImageField(),
+        allow_empty=False,
+        max_length=MAX_COMBINED_IMAGES,
+    )
+    cutting_man = serializers.UUIDField()
+    operator = serializers.UUIDField()
+
+    def validate_images(self, value):
+        for upload in value:
+            validate_image_file(upload)
+        return value
+
+    def validate_order_numbers(self, value):
+        return [_validate_order_number_format(number) for number in value]
+
+    def validate(self, attrs):
+        if len(attrs["order_numbers"]) != len(attrs["images"]):
+            raise serializers.ValidationError(
+                {"images": "Each order number needs exactly one image."}
+            )
         attrs["cutting_man"] = _resolve_assignee_field(
             attrs["cutting_man"], Department.CUTTING, "cutting_man"
         )

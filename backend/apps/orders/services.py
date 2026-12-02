@@ -19,7 +19,7 @@ from common.enums import Department
 from common.exceptions import BusinessRuleError
 
 from .images import generate_order_card_image
-from .models import AssignmentHistory, Order, OrderImage
+from .models import AssignmentHistory, Order, OrderImage, Task
 
 
 def resolve_assignee(user_id, department: str) -> User:
@@ -194,6 +194,111 @@ def regenerate_order_images(order: Order) -> None:
     _sync_legacy_image_fields(order)
 
 
+def _next_task_number() -> str:
+    """Return the next Task Number in the TASK-XXXX format."""
+    max_task = Task.objects.aggregate(max_num=Max("task_number"))["max_num"]
+    next_num = 1
+    if max_task:
+        try:
+            next_num = int(max_task.rsplit("-", 1)[1]) + 1
+        except (IndexError, ValueError):
+            next_num = Task.objects.count() + 1
+    return f"TASK-{next_num:04d}"
+
+
+def create_task(
+    *,
+    creation_mode: str,
+    created_by: User,
+) -> Task:
+    """Create the single Task that groups one order-creation submission.
+
+    The number is generated server-side. Two concurrent submissions can compute
+    the same next number, so the insert is retried on the unique constraint
+    instead of failing the request. Each attempt uses its own savepoint so a
+    losing insert does not poison an enclosing transaction.
+    """
+    for _attempt in range(10):
+        try:
+            with transaction.atomic():
+                return Task.objects.create(
+                    task_number=_next_task_number(),
+                    creation_mode=creation_mode,
+                    created_by=created_by,
+                )
+        except IntegrityError:
+            continue
+    raise BusinessRuleError({"task_number": "Failed to generate a unique Task number."})
+
+
+def _persist_order(
+    *,
+    task: Task | None,
+    order_number: str,
+    upload,
+    cutting_man: User,
+    operator: User,
+    created_by: User,
+    file_sink: list[str] | None = None,
+) -> Order:
+    """Insert one order, its image row and its initial assignment history.
+
+    Must run inside a transaction. Files are written before the transaction
+    commits, so a failure removes the files belonging to this order only; a
+    savepoint rollback cannot undo storage writes. Names are appended to
+    ``file_sink`` on success so a caller spanning several orders can clean up
+    after an outer rollback.
+    """
+    created_files: list[str] = []
+    try:
+        order = Order(
+            order_number=order_number,
+            original_image=upload,
+            cutting_man=cutting_man,
+            operator=operator,
+            created_by=created_by,
+            task=task,
+        )
+        order.save()
+        created_files.append(order.original_image.name)
+
+        image = OrderImage(
+            order=order,
+            original_filename=getattr(upload, "name", "") or "",
+            position=0,
+        )
+        # Reuse the already-stored legacy upload path instead of writing the file
+        # a second time: both references point at the same bytes on disk.
+        image.original_image.name = order.original_image.name
+        image.save()
+
+        AssignmentHistory.objects.create(
+            order=order,
+            department=Department.CUTTING,
+            previous_employee=None,
+            new_employee=cutting_man,
+            assigned_by=created_by,
+        )
+        AssignmentHistory.objects.create(
+            order=order,
+            department=Department.OPERATOR,
+            previous_employee=None,
+            new_employee=operator,
+            assigned_by=created_by,
+        )
+
+        _generate_and_attach_order_image(order, image)
+        created_files.append(image.generated_image.name)
+        _sync_legacy_image_fields(order)
+    except Exception:
+        _delete_files_now(created_files)
+        raise
+
+    if file_sink is not None:
+        file_sink.extend(created_files)
+    return order
+
+
 @transaction.atomic
 def create_order(
     *,
@@ -207,55 +312,23 @@ def create_order(
 
     The order stores its image in the ``OrderImage`` table and keeps the legacy
     scalar fields pointing at the same file, so old rows, old API consumers and
-    the single-image UI all keep working unchanged.
+    the single-image UI all keep working unchanged. Whenever several orders are
+    created by one submission, use :func:`create_batch_orders` instead: it
+    creates exactly one Task for the whole submission.
     """
     # Defensive re-validation (serializer already validated, but never trust).
     resolve_assignee(cutting_man.pk, Department.CUTTING)
     resolve_assignee(operator.pk, Department.OPERATOR)
 
-    order = Order(
+    task = create_task(creation_mode="single", created_by=created_by)
+    return _persist_order(
+        task=task,
         order_number=order_number,
-        original_image=original_image,
+        upload=original_image,
         cutting_man=cutting_man,
         operator=operator,
         created_by=created_by,
     )
-    order.save()
-
-    image = OrderImage(
-        order=order,
-        original_filename=getattr(original_image, "name", "") or "",
-        position=0,
-    )
-    # Reuse the already-stored legacy upload path instead of writing the file a
-    # second time: both references point at the same bytes on disk.
-    image.original_image.name = order.original_image.name
-    image.save()
-
-    AssignmentHistory.objects.create(
-        order=order,
-        department=Department.CUTTING,
-        previous_employee=None,
-        new_employee=cutting_man,
-        assigned_by=created_by,
-    )
-    AssignmentHistory.objects.create(
-        order=order,
-        department=Department.OPERATOR,
-        previous_employee=None,
-        new_employee=operator,
-        assigned_by=created_by,
-    )
-
-    try:
-        _generate_and_attach_order_image(order, image)
-        _sync_legacy_image_fields(order)
-    except Exception:
-        # Uploaded files are already on disk; remove them when the atomic block
-        # rolls back so a failed create leaves nothing behind.
-        _delete_files_now([image.original_image.name, image.generated_image.name])
-        raise
-    return order
 
 
 @transaction.atomic
@@ -277,11 +350,15 @@ def create_combined_order(
     resolve_assignee(cutting_man.pk, Department.CUTTING)
     resolve_assignee(operator.pk, Department.OPERATOR)
 
+    # Auto-create a Task for this combined order.
+    task = create_task(creation_mode="combined", created_by=created_by)
+
     order = Order(
         order_number=order_number,
         cutting_man=cutting_man,
         operator=operator,
         created_by=created_by,
+        task=task,
     )
     order.save()
 
@@ -317,6 +394,123 @@ def create_combined_order(
         _delete_files_now(created_files)
         raise
     return order
+
+
+
+def _failure_detail(exc: Exception) -> str:
+    """Flatten a service/DB failure into one human-readable message."""
+    detail = getattr(exc, "detail", None)
+    if isinstance(detail, dict):
+        first = next(iter(detail.values()), None)
+        if isinstance(first, list) and first:
+            return str(first[0])
+        if first is not None:
+            return str(first)
+    return str(detail or exc)
+
+
+@transaction.atomic
+def create_batch_orders(
+    *,
+    order_numbers: list[str],
+    images: list,
+    cutting_man: User,
+    operator: User,
+    created_by: User,
+) -> tuple[Task | None, list[Order], list[dict]]:
+    """Create independent Separate Orders grouped under exactly ONE Task.
+
+    One submission produces one Task, never one per image. Each order is
+    attempted in its own savepoint, so a failure (for example a duplicate order
+    number) only rejects that item and the successful ones still belong to the
+    shared Task. The Task is created only after at least one order succeeds, so
+    a fully failed submission never leaves an empty Task behind.
+
+    Returns ``(task, orders, failures)``; ``task`` is ``None`` when no order was
+    created.
+    """
+    resolve_assignee(cutting_man.pk, Department.CUTTING)
+    resolve_assignee(operator.pk, Department.OPERATOR)
+
+    if len(order_numbers) != len(images):
+        raise BusinessRuleError(
+            {"images": "Each order number needs exactly one image."}
+        )
+
+    orders: list[Order] = []
+    failures: list[dict] = []
+    all_files: list[str] = []
+    seen_numbers: set[str] = set()
+
+    try:
+        for index, (raw_number, upload) in enumerate(zip(order_numbers, images, strict=True)):
+            order_number = (raw_number or "").strip()
+            if not order_number:
+                failures.append(
+                    {
+                        "index": index,
+                        "order_number": order_number,
+                        "detail": "Order number is required.",
+                    }
+                )
+                continue
+            if order_number in seen_numbers or Order.objects.filter(
+                order_number=order_number
+            ).exists():
+                failures.append(
+                    {
+                        "index": index,
+                        "order_number": order_number,
+                        "detail": "An order with this number already exists.",
+                    }
+                )
+                continue
+            seen_numbers.add(order_number)
+
+            try:
+                with transaction.atomic():
+                    order = _persist_order(
+                        task=None,
+                        order_number=order_number,
+                        upload=upload,
+                        cutting_man=cutting_man,
+                        operator=operator,
+                        created_by=created_by,
+                        file_sink=all_files,
+                    )
+            except IntegrityError:
+                failures.append(
+                    {
+                        "index": index,
+                        "order_number": order_number,
+                        "detail": "An order with this number already exists.",
+                    }
+                )
+                continue
+            except Exception as exc:  # noqa: BLE001 - reported per item, not swallowed
+                failures.append(
+                    {
+                        "index": index,
+                        "order_number": order_number,
+                        "detail": _failure_detail(exc),
+                    }
+                )
+                continue
+            orders.append(order)
+
+        if not orders:
+            return None, [], failures
+
+        # Exactly one Task for the whole submission, created after the first
+        # successful order so a fully failed batch never leaves an empty Task.
+        task = create_task(creation_mode="separate", created_by=created_by)
+        Order.objects.filter(pk__in=[order.pk for order in orders]).update(task=task)
+        for order in orders:
+            order.task = task
+        return task, orders, failures
+    except Exception:
+        _delete_files_now(all_files)
+        raise
 
 
 def add_order_images(order: Order, uploads) -> list[OrderImage]:
@@ -445,6 +639,20 @@ def create_order_safely(**kwargs) -> Order:
         ) from None
 
 
+
+def create_task_safely(**kwargs) -> Task:
+    """``create_task`` with a uniqueness race converted to a validation error.
+
+    The task number is generated and checked for uniqueness by the database.
+    """
+    try:
+        return create_task(**kwargs)
+    except IntegrityError:
+        raise BusinessRuleError(
+            {"task_number": "A task with this number already exists."}
+        ) from None
+
+
 def create_combined_order_safely(**kwargs) -> Order:
     """Same race handling as :func:`create_order_safely` for combined orders."""
     try:
@@ -452,4 +660,18 @@ def create_combined_order_safely(**kwargs) -> Order:
     except IntegrityError:
         raise BusinessRuleError(
             {"order_number": "An order with this number already exists."}
+        ) from None
+
+
+def create_batch_orders_safely(**kwargs) -> tuple[Task | None, list[Order], list[dict]]:
+    """``create_batch_orders`` with task-number races converted to a field error.
+
+    Per-order duplicate numbers are already reported as item failures inside the
+    service; only an unexpected Task uniqueness race reaches this wrapper.
+    """
+    try:
+        return create_batch_orders(**kwargs)
+    except IntegrityError:
+        raise BusinessRuleError(
+            {"task_number": "Failed to generate a unique Task number."}
         ) from None
