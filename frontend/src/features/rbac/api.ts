@@ -10,6 +10,7 @@ import type {
   Permission,
   PermissionInput,
   Role,
+  RoleAssignedUser,
   RoleInput,
   RolePermissionGrant,
   RolePermissionInput,
@@ -43,6 +44,9 @@ export const rolesApi = {
     get<RolePermissionGrant[]>(`/rbac/roles/${id}/permissions/`),
   setPermissions: (id: string, permissions: RolePermissionInput[]) =>
     put<RolePermissionGrant[]>(`/rbac/roles/${id}/permissions/`, { permissions }),
+
+  /** Active user assignments for this role (role-centric directory). */
+  users: (id: string) => get<RoleAssignedUser[]>(`/rbac/roles/${id}/users/`),
 
   /** Audit events for this role (max 200, newest first). */
   history: (id: string) => get<AuditLog[]>(`/rbac/roles/${id}/history/`),

@@ -35,6 +35,7 @@ export interface Role {
   is_active: boolean
   is_system: boolean
   permissions: RolePermissionGrant[]
+  assigned_user_count: number
   created_at: string
   updated_at: string
 }
@@ -54,6 +55,18 @@ export interface UserRoleAssignment {
   assigned_by_label: string
   created_at: string
   revoked_at: string | null
+}
+
+/** One active role assignment, flattened by `GET /rbac/roles/{id}/users/`. */
+export interface RoleAssignedUser {
+  id: string
+  user_id: string
+  user_label: string
+  user_email: string
+  employee_code: string
+  user_is_active: boolean
+  assigned_by_label: string
+  created_at: string
 }
 
 /** `DepartmentSerializer` */

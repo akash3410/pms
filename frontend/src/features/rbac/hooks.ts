@@ -26,6 +26,7 @@ export const rbacKeys = {
   role: (id: string) => ["rbac", "role", id] as const,
   rolePermissions: (id: string) => ["rbac", "role", id, "permissions"] as const,
   roleHistory: (id: string) => ["rbac", "role", id, "history"] as const,
+  roleUsers: (id: string) => ["rbac", "role", id, "users"] as const,
   permissions: (params: PermissionListParams) =>
     ["rbac", "permissions", params] as const,
   departments: (params: DepartmentListParams) =>
@@ -70,6 +71,14 @@ export function useRoleHistory(id: string | undefined) {
   return useQuery({
     queryKey: rbacKeys.roleHistory(id ?? ""),
     queryFn: () => rolesApi.history(id as string),
+    enabled: Boolean(id),
+  })
+}
+
+export function useRoleUsers(id: string | undefined) {
+  return useQuery({
+    queryKey: rbacKeys.roleUsers(id ?? ""),
+    queryFn: () => rolesApi.users(id as string),
     enabled: Boolean(id),
   })
 }

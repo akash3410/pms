@@ -33,6 +33,7 @@ from .serializers import (
     DepartmentSerializer,
     EffectivePermissionsSerializer,
     PermissionSerializer,
+    RoleAssignedUserSerializer,
     RolePermissionReadSerializer,
     RolePermissionSetSerializer,
     RoleSerializer,
@@ -60,6 +61,7 @@ class RoleViewSet(viewsets.ModelViewSet):
         "deactivate": "roles.manage_roles",
         "permissions": {"GET": "roles.view_roles", "PUT": "roles.manage_roles"},
         "history": "permissions.view_change_history",
+        "users": "roles.view_roles",
     }
     filterset_fields = ["is_active", "is_system"]
     search_fields = ["code", "name", "description"]
@@ -69,7 +71,19 @@ class RoleViewSet(viewsets.ModelViewSet):
     def get_serializer_class(self):
         if self.action in {"create", "partial_update", "update"}:
             return RoleWriteSerializer
+        if self.action == "users":
+            return RoleAssignedUserSerializer
         return RoleSerializer
+
+    def get_queryset(self):
+        from django.db.models import Count, Q
+
+        return Role.objects.prefetch_related("permission_links__permission").annotate(
+            assigned_user_count=Count(
+                "user_assignments",
+                filter=Q(user_assignments__revoked_at__isnull=True),
+            )
+        )
 
     def create(self, request, *args, **kwargs):
         serializer = RoleWriteSerializer(data=request.data)
@@ -125,6 +139,17 @@ class RoleViewSet(viewsets.ModelViewSet):
             )
         links = RolePermission.objects.filter(role=role).select_related("permission")
         return Response(RolePermissionReadSerializer(links, many=True).data)
+
+    @action(detail=True, methods=["get"])
+    def users(self, request, pk=None):
+        """Active user assignments for this role (role-centric directory)."""
+        role = self.get_object()
+        assignments = (
+            UserRole.objects.filter(role=role, revoked_at__isnull=True)
+            .select_related("user", "assigned_by")
+            .order_by("user__employee_code", "user__full_name")
+        )
+        return Response(RoleAssignedUserSerializer(assignments, many=True).data)
 
     @action(detail=True, methods=["get"])
     def history(self, request, pk=None):

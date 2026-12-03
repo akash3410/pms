@@ -111,6 +111,7 @@ class RolePermissionReadSerializer(serializers.Serializer):
 
 class RoleSerializer(serializers.ModelSerializer):
     permissions = serializers.SerializerMethodField()
+    assigned_user_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Role
@@ -122,6 +123,7 @@ class RoleSerializer(serializers.ModelSerializer):
             "is_active",
             "is_system",
             "permissions",
+            "assigned_user_count",
             "created_at",
             "updated_at",
         ]
@@ -130,6 +132,14 @@ class RoleSerializer(serializers.ModelSerializer):
     def get_permissions(self, obj) -> list:
         links = obj.permission_links.select_related("permission").all()
         return RolePermissionReadSerializer(links, many=True).data
+
+    def get_assigned_user_count(self, obj) -> int:
+        # The list/retrieve queryset annotates this; single-object responses
+        # built from service return values fall back to a count query.
+        annotated = getattr(obj, "assigned_user_count", None)
+        if annotated is not None:
+            return int(annotated)
+        return obj.user_assignments.filter(revoked_at__isnull=True).count()
 
 
 class RoleWriteSerializer(serializers.Serializer):
@@ -159,6 +169,46 @@ class UserRoleSerializer(serializers.ModelSerializer):
             "revoked_at",
         ]
         read_only_fields = fields
+
+    def get_assigned_by_label(self, obj) -> str:
+        actor = obj.assigned_by
+        if actor is None:
+            return ""
+        return getattr(actor, "employee_code", "") or getattr(actor, "username", "")
+
+
+class RoleAssignedUserSerializer(serializers.ModelSerializer):
+    """An active role assignment, flattened for the role workspace's user tab."""
+
+    user_id = serializers.UUIDField(source="user.id", read_only=True)
+    user_label = serializers.SerializerMethodField()
+    user_email = serializers.CharField(source="user.email", read_only=True)
+    employee_code = serializers.CharField(
+        source="user.employee_code", read_only=True
+    )
+    user_is_active = serializers.BooleanField(
+        source="user.is_active", read_only=True
+    )
+    assigned_by_label = serializers.SerializerMethodField()
+
+    class Meta:
+        model = UserRole
+        fields = [
+            "id",
+            "user_id",
+            "user_label",
+            "user_email",
+            "employee_code",
+            "user_is_active",
+            "assigned_by_label",
+            "created_at",
+        ]
+        read_only_fields = fields
+
+    def get_user_label(self, obj) -> str:
+        return getattr(obj.user, "full_name", "") or getattr(
+            obj.user, "username", ""
+        )
 
     def get_assigned_by_label(self, obj) -> str:
         actor = obj.assigned_by
