@@ -123,7 +123,12 @@ def invitation_expiry_hours() -> int:
 
 
 def require_email_verification() -> bool:
-    return bool(get_setting("require_email_verification", False))
+    value = get_setting("require_email_verification", False)
+    # Tolerate legacy rows that stored the setting as a string: ``bool("False")``
+    # is ``True``, which used to lock every unverified account out.
+    if isinstance(value, str):
+        return value.strip().lower() in {"1", "true", "yes", "on"}
+    return bool(value)
 
 
 # --------------------------------------------------------------------------- #
@@ -540,9 +545,9 @@ def create_employee_account(actor, *, data: dict, request=None):
     )
     _validate_password(password, candidate)
 
-    # Accounts created with an email verify it before they can sign in
-    # (Phase 2 PD-2). Accounts without an email are unaffected.
-    candidate.requires_email_verification = bool(email)
+    # Accounts created with an email verify it before they can sign in, but only
+    # while the installation policy asks for it (Phase 2 PD-2).
+    candidate.requires_email_verification = bool(email) and require_email_verification()
     candidate.set_password(password)
     candidate.save()
 

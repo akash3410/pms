@@ -7,9 +7,11 @@ from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.accounts.permissions import IsActiveUser
 from apps.audit.models import AuditLog
 from apps.audit.serializers import AuditLogSerializer
 from apps.audit.services import record
@@ -469,16 +471,27 @@ class UserRoleDetailView(APIView):
 
 
 class UserEffectivePermissionsView(APIView):
-    permission_classes = [RBACPermission]
-    required_permission = "users.view_effective_permissions"
+    """A user's effective RBAC snapshot.
+
+    Every signed-in user may read *their own* snapshot: the frontend resolves
+    navigation and screen access from it, so gating it behind a permission would
+    hide the application from accounts whose roles do not grant it. Reading
+    somebody else's snapshot still requires ``users.view_effective_permissions``.
+    """
+
+    permission_classes = [IsAuthenticated, IsActiveUser]
     serializer_class = EffectivePermissionsSerializer
 
     @extend_schema(responses=EffectivePermissionsSerializer)
     def get(self, request, user_id):
         user = services.get_user(user_id)
         access = get_access(request)
-        if not access.has_object_permission(
-            "users.view_effective_permissions", user
+        is_self = str(request.user.pk) == str(user.pk)
+        if not is_self and not (
+            access.has_permission("users.view_effective_permissions")
+            and access.has_object_permission(
+                "users.view_effective_permissions", user
+            )
         ):
             raise services.PermissionDenied(
                 "You may only view your own effective permissions."

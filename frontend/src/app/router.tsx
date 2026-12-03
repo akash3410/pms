@@ -1,9 +1,8 @@
 import * as React from "react"
-import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom"
+import { Link, Route, Routes, useLocation } from "react-router-dom"
 
-import { useAccess } from "@/app/access"
-import { HomeRedirect, RequireAuth, RequirePermission } from "@/app/guards"
-import { LoadingState, PermissionDeniedState } from "@/components/feedback/states"
+import { RequireAuth, RequirePermission } from "@/app/guards"
+import { LoadingState } from "@/components/feedback/states"
 import { AppShell } from "@/components/layout/app-shell"
 import { Button } from "@/components/ui/button"
 
@@ -158,28 +157,6 @@ function NotFoundPage() {
   )
 }
 
-/**
- * Landing route.
- *
- * The dashboard needs `reports.view_reports`; accounts without it are forwarded
- * to the first screen they can actually use instead of hitting a denial wall.
- */
-function IndexRoute() {
-  const { can } = useAccess()
-
-  if (can("reports.view_reports")) return <DashboardPage />
-  if (can("orders.view_order")) return <Navigate to="/orders" replace />
-  if (can("production.update_status")) return <Navigate to="/production" replace />
-  if (can("employees.view_employee")) return <Navigate to="/employees" replace />
-  if (can("targets.view_targets")) return <Navigate to="/targets" replace />
-
-  return (
-    <HomeRedirect>
-      <PermissionDeniedState />
-    </HomeRedirect>
-  )
-}
-
 export function AppRouter() {
   return (
     <React.Suspense fallback={<RouteFallback />}>
@@ -199,7 +176,8 @@ export function AppRouter() {
             </RequireAuth>
           }
         >
-          <Route index element={<IndexRoute />} />
+          {/* The dashboard adapts to the signed-in account's permissions. */}
+          <Route index element={<DashboardPage />} />
 
           <Route
             path="orders"

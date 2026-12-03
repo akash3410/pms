@@ -160,6 +160,9 @@ class TestPasswordLifecycle:
 
 class TestEmailVerification:
     def test_admin_created_account_with_email_must_verify(self, admin_user, locmem_email):
+        SystemSetting.objects.update_or_create(
+            key="require_email_verification", defaults={"value": True}
+        )
         resp = auth_client(admin_user).post(
             "/api/v1/employees/",
             {
@@ -181,6 +184,13 @@ class TestEmailVerification:
         )
         assert verify.status_code == 200, verify.data
         assert login("verify1@example.com", "Str0ng-Prov1sion!").status_code == 200
+
+    def test_flagged_account_can_sign_in_when_policy_is_off(self, operator_user):
+        # The per-user flag can outlive the policy it was created under; the live
+        # setting decides whether it still blocks sign-in.
+        operator_user.requires_email_verification = True
+        operator_user.save(update_fields=["requires_email_verification"])
+        assert login("operator1", "Operator12345!").status_code == 200
 
     def test_verification_token_is_single_use(self, admin_user):
         admin_user.email = "admin@example.com"

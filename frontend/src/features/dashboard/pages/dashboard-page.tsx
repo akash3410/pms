@@ -1,12 +1,17 @@
 import {
   Activity,
+  ArrowRight,
   CheckCircle2,
   ClipboardList,
+  Layers,
   RefreshCw,
   Target,
   Trophy,
+  UserRound,
   Users,
+  Workflow,
 } from "lucide-react"
+import type { LucideIcon } from "lucide-react"
 import * as React from "react"
 import { Link } from "react-router-dom"
 import {
@@ -22,7 +27,7 @@ import {
   YAxis,
 } from "recharts"
 
-import { Can } from "@/app/access"
+import { Can, useAccess } from "@/app/access"
 import {
   CardSkeleton,
   EmptyState,
@@ -83,7 +88,114 @@ function KpiCard({
   )
 }
 
-export function DashboardPage() {
+interface QuickLink {
+  to: string
+  label: string
+  description: string
+  icon: LucideIcon
+  /** Empty means every signed-in account may open it. */
+  permissions: string[]
+}
+
+const QUICK_LINKS: QuickLink[] = [
+  {
+    to: "/production",
+    label: "My work",
+    description: "See the orders assigned to you and update their production status.",
+    icon: Workflow,
+    permissions: ["production.update_status"],
+  },
+  {
+    to: "/orders",
+    label: "Orders",
+    description: "Browse the orders your role allows you to see.",
+    icon: ClipboardList,
+    permissions: ["orders.view_order"],
+  },
+  {
+    to: "/tasks",
+    label: "Tasks",
+    description: "Work through the task queues for your department.",
+    icon: Layers,
+    permissions: ["orders.view_order"],
+  },
+  {
+    to: "/targets",
+    label: "Targets",
+    description: "Track targets and the completion credits you have earned.",
+    icon: Target,
+    permissions: ["targets.view_targets"],
+  },
+  {
+    to: "/employees",
+    label: "Employees",
+    description: "View the employees your role allows you to see.",
+    icon: Users,
+    permissions: ["employees.view_employee"],
+  },
+  {
+    to: "/profile",
+    label: "My profile",
+    description: "Review your account details and change your password.",
+    icon: UserRound,
+    permissions: [],
+  },
+]
+
+/** Landing page for accounts that may not read the operational reports. */
+function PersonalDashboard() {
+  const { user } = useSession()
+  const { canAny } = useAccess()
+  const links = QUICK_LINKS.filter(
+    (link) => link.permissions.length === 0 || canAny(...link.permissions),
+  )
+  const hasOperationalDestination = links.some(
+    (link) => link.permissions.length > 0,
+  )
+
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        title={user ? `Welcome back, ${user.full_name.split(" ")[0]}` : "Dashboard"}
+        description="Your workspace — only the areas your role allows are shown here."
+      />
+
+      {!hasOperationalDestination ? (
+        <Alert>
+          <AlertDescription>
+            No operational permissions are assigned to your account yet. Ask an
+            administrator to assign a role; you can still review your profile.
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {links.map((link) => {
+          const Icon = link.icon
+          return (
+            <Link key={link.to} to={link.to} className="group">
+              <Card className="h-full transition-colors group-hover:border-primary/50">
+                <CardHeader>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex size-9 items-center justify-center rounded-md bg-muted">
+                      <Icon className="size-4 text-muted-foreground" />
+                    </div>
+                    <ArrowRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+                  </div>
+                  <CardTitle className="pt-2">{link.label}</CardTitle>
+                  <CardDescription>{link.description}</CardDescription>
+                </CardHeader>
+              </Card>
+            </Link>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+/** Full statistical dashboard, shown when the account holds `reports.view_reports`. */
+function ReportsDashboard() {
   const { user } = useSession()
   const dashboard = useDashboardReport()
   const production = useProductionReport()
@@ -402,4 +514,15 @@ export function DashboardPage() {
       ) : null}
     </div>
   )
+}
+
+/**
+ * Permission-aware landing page.
+ *
+ * Accounts without report access get a personal workspace instead of a denial
+ * wall, so every employee can sign in and reach the screens their roles grant.
+ */
+export function DashboardPage() {
+  const { can } = useAccess()
+  return can("reports.view_reports") ? <ReportsDashboard /> : <PersonalDashboard />
 }

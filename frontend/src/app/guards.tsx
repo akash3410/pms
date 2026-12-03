@@ -56,20 +56,3 @@ export function RequirePermission({
   return <>{children}</>
 }
 
-/** Redirects to the first screen the user actually has access to. */
-export function HomeRedirect({ children }: { children: React.ReactNode }) {
-  const { canAny } = useAccess()
-  const hasAnyDestination =
-    canAny("reports.view_reports") ||
-    canAny("orders.view_order") ||
-    canAny("production.update_status") ||
-    canAny("employees.view_employee") ||
-    canAny("targets.view_targets")
-
-  if (!hasAnyDestination) {
-    return (
-      <PermissionDeniedState description="Your account currently has no operational permissions. Ask an administrator to assign a role." />
-    )
-  }
-  return <>{children}</>
-}

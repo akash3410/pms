@@ -72,6 +72,23 @@ def record_attempt(identifier: str, ip: str = "", *, successful: bool) -> None:
     )
 
 
+def verification_blocks_login(user) -> bool:
+    """Whether the *current* email-verification policy blocks this account.
+
+    The per-user flag records that the account was created under a policy that
+    asked for verification. The system setting is the live switch: when an
+    administrator turns verification off, already-flagged accounts must be able
+    to sign in immediately, and accounts created before the switch must not be
+    permanently locked out.
+    """
+    if user.is_email_verified or not user.requires_email_verification:
+        return False
+
+    from .services import require_email_verification
+
+    return require_email_verification()
+
+
 def authenticate_credentials(identifier: str, password: str, *, request=None):
     """Authenticate by email or username, with throttling and verification gate.
 
@@ -92,7 +109,7 @@ def authenticate_credentials(identifier: str, password: str, *, request=None):
         user is None
         or not valid_password
         or not user.is_active
-        or (user.requires_email_verification and not user.is_email_verified)
+        or verification_blocks_login(user)
     ):
         record_attempt(identifier, ip, successful=False)
         raise AuthenticationFailed(GENERIC_AUTH_ERROR)

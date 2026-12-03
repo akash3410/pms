@@ -28,7 +28,7 @@ export interface NavItem {
   label: string
   to: string
   icon: LucideIcon
-  /** Visible when the user holds any of these permissions. */
+  /** Visible when the user holds any of these permissions; empty = everyone. */
   permissions: string[]
   /** Hide from the sidebar (route still exists) e.g. detail pages. */
   hidden?: boolean
@@ -47,10 +47,12 @@ export const NAV_SECTIONS: NavSection[] = [
     label: "Operations",
     items: [
       {
+        // Every signed-in account gets a dashboard; the page itself decides
+        // which widgets its permissions allow.
         label: "Dashboard",
         to: "/",
         icon: LayoutDashboard,
-        permissions: ["reports.view_reports"],
+        permissions: [],
         end: true,
       },
       {

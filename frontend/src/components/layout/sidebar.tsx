@@ -30,7 +30,9 @@ function SidebarNav({
     <nav aria-label="Main" className="flex-1 space-y-6 overflow-y-auto px-3 py-4 scrollbar-thin">
       {NAV_SECTIONS.map((section) => {
         const visibleItems = section.items.filter(
-          (item) => !item.hidden && canAny(...item.permissions),
+          (item) =>
+            !item.hidden &&
+            (item.permissions.length === 0 || canAny(...item.permissions)),
         )
         if (visibleItems.length === 0) return null
 
