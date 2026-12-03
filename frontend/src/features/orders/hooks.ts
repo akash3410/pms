@@ -9,6 +9,7 @@ import { ordersApi } from "./api"
 import type {
   AssignInput,
   BatchOrderCreateInput,
+  BulkAssignInput,
   BulkStatusInput,
   CombinedOrderCreateInput,
   ImagePreviewInput,
@@ -275,6 +276,26 @@ export function useBulkUpdateStatus(params: OrderListParams) {
     mutationFn: (input: BulkStatusInput) => ordersApi.bulkStatus(params, input),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["orders"] })
+      void queryClient.invalidateQueries({ queryKey: ["tasks"] })
+      void queryClient.invalidateQueries({ queryKey: ["reports"] })
+      void queryClient.invalidateQueries({ queryKey: ["targets"] })
+    },
+  })
+}
+
+/**
+ * Bulk assignment across a resolved selection.
+ *
+ * Assigning changes the current assignee pointer and appends assignment history
+ * on each affected order, so every order, task and report cache is invalidated.
+ */
+export function useBulkAssign() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: BulkAssignInput) => ordersApi.bulkAssign(input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["orders"] })
+      void queryClient.invalidateQueries({ queryKey: ["tasks"] })
       void queryClient.invalidateQueries({ queryKey: ["reports"] })
       void queryClient.invalidateQueries({ queryKey: ["targets"] })
     },

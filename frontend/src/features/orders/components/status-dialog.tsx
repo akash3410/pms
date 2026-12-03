@@ -15,6 +15,7 @@ import {
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
+import { useAccess } from "@/app/access"
 import { useUpdateOrderStatus } from "@/features/orders/hooks"
 import type { Order } from "@/features/orders/types"
 import { normalizeError } from "@/lib/api/errors"
@@ -46,11 +47,31 @@ export function StatusUpdateDialog({
   onOpenChange: (open: boolean) => void
 }) {
   const mutation = useUpdateOrderStatus(order.id)
+  const { hasScope } = useAccess()
   const current =
     department === "CUTTING" ? order.cutting_status : order.operator_status
   const [status, setStatus] = React.useState<ProductionStatus>(current)
   const [note, setNote] = React.useState("")
   const [error, setError] = React.useState<string | null>(null)
+
+  /**
+   * Work sequencing (enforced by the server), in both directions:
+   *  - operator work depends on the cut pieces, so an operator cannot complete
+   *    their department before cutting is completed;
+   *  - once the operator has completed, cutting cannot be sent back to pending.
+   * Administrators (ALL scope) keep the override.
+   */
+  const adminScope = hasScope("production.update_status", "ALL")
+  const cuttingPending = order.cutting_status !== "COMPLETED"
+  const blockedReason = adminScope
+    ? null
+    : department === "OPERATOR" && cuttingPending && status === "COMPLETED"
+      ? "Cutting is still pending for this order. Operator status can only be completed after cutting is completed."
+      : department === "CUTTING" &&
+          order.operator_status === "COMPLETED" &&
+          status === "PENDING"
+        ? "The operator has already completed this order, so cutting status cannot be set back to pending."
+        : null
 
   React.useEffect(() => {
     if (open) {
@@ -102,6 +123,13 @@ export function StatusUpdateDialog({
           </Alert>
         ) : null}
 
+        {blockedReason ? (
+          <Alert>
+            <AlertCircle />
+            <AlertDescription>{blockedReason}</AlertDescription>
+          </Alert>
+        ) : null}
+
         <div className="space-y-4">
           <div className="space-y-1.5">
             <Label htmlFor="status">New status</Label>
@@ -143,7 +171,10 @@ export function StatusUpdateDialog({
           >
             Cancel
           </Button>
-          <Button onClick={() => void submit()} disabled={mutation.isPending}>
+          <Button
+            onClick={() => void submit()}
+            disabled={mutation.isPending || Boolean(blockedReason)}
+          >
             {mutation.isPending ? (
               <>
                 <Loader2 className="size-4 animate-spin" />

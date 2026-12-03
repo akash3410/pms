@@ -35,14 +35,17 @@ import {
 } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { AssignDialog } from "@/features/orders/components/assign-dialog"
+import { BulkAssignDialog } from "@/features/orders/components/bulk-assign-dialog"
+import { BulkStatusDialog } from "@/features/orders/components/bulk-status-dialog"
 import {
   AssignmentHistoryTable,
   NotesPanel,
   StatusHistoryTable,
 } from "@/features/orders/components/order-activity"
+import { SelectionCheckbox } from "@/features/orders/components/selection-toolbar"
 import { StatusUpdateDialog } from "@/features/orders/components/status-dialog"
 import { useSession } from "@/features/auth/session"
-import { formatDate } from "@/lib/format"
+import { formatDate, formatNumber } from "@/lib/format"
 import { useTask } from "@/features/orders/hooks"
 import {
   DownloadAllButton,
@@ -52,6 +55,7 @@ import type { DownloadItem } from "@/features/orders/downloads"
 import type {
   OrderImage,
   OrderListItem,
+  SelectionResolveInput,
 } from "@/features/orders/types"
 import type { DepartmentCode } from "@/lib/api/types"
 
@@ -102,6 +106,12 @@ export function TaskDetailsPage() {
     order: OrderListItem
     department: DepartmentCode
   } | null>(null)
+  /** Orders ticked in the "Assignments & department status" card. */
+  const [selectedOrderIds, setSelectedOrderIds] = React.useState<
+    ReadonlySet<string>
+  >(() => new Set())
+  const [bulkAssignOpen, setBulkAssignOpen] = React.useState(false)
+  const [bulkStatusOpen, setBulkStatusOpen] = React.useState(false)
   const [imageOrderPage, setImageOrderPage] = React.useState(1)
   const [imageOrderPageSize, setImageOrderPageSize] = React.useState(5)
   const [assignmentOrderPage, setAssignmentOrderPage] = React.useState(1)
@@ -116,6 +126,16 @@ export function TaskDetailsPage() {
       setSelectedOrderId(orders[0]!.id)
     }
   }, [orders, selectedOrderId])
+
+  /** Drop selected ids that no longer belong to this Task (or were deleted). */
+  React.useEffect(() => {
+    setSelectedOrderIds((previous) => {
+      if (previous.size === 0) return previous
+      const valid = new Set(orders.map((order) => order.id))
+      const next = new Set([...previous].filter((id) => valid.has(id)))
+      return next.size === previous.size ? previous : next
+    })
+  }, [orders])
 
   const generatedDownloads: DownloadItem[] = React.useMemo(() => {
     if (!data) return []
@@ -166,6 +186,44 @@ export function TaskDetailsPage() {
   const adminStatusScope = hasScope("production.update_status", "ALL")
   const canUpdateStatus = can("production.update_status")
   const canAssign = can("orders.assign_order")
+  const canBulkAct = canUpdateStatus || canAssign
+
+  const toggleOrderSelection = (orderId: string) => {
+    setSelectedOrderIds((previous) => {
+      const next = new Set(previous)
+      if (next.has(orderId)) next.delete(orderId)
+      else next.add(orderId)
+      return next
+    })
+  }
+
+  const pageOrderIds = assignmentOrderSlice.rows.map((order) => order.id)
+  const selectedOnPage = pageOrderIds.filter((id) =>
+    selectedOrderIds.has(id),
+  ).length
+  const pageSelection =
+    pageOrderIds.length === 0 || selectedOnPage === 0
+      ? "none"
+      : selectedOnPage === pageOrderIds.length
+        ? "all"
+        : "some"
+
+  /** Select/deselect every order of this page in one update. */
+  const setPageSelected = (next: boolean) => {
+    setSelectedOrderIds((previous) => {
+      const updated = new Set(previous)
+      for (const id of pageOrderIds) {
+        if (next) updated.add(id)
+        else updated.delete(id)
+      }
+      return updated
+    })
+  }
+
+  const bulkSelection: SelectionResolveInput = {
+    mode: "ids",
+    ids: Array.from(selectedOrderIds),
+  }
 
   /** Employees may only act on a department they currently hold. */
   const assignedDepartments = (order: OrderListItem): DepartmentCode[] => {
@@ -345,23 +403,87 @@ export function TaskDetailsPage() {
               This Task has no orders.
             </p>
           ) : (
-            assignmentOrderSlice.rows.map((order) => {
-              const departments = assignedDepartments(order)
-
-              return (
-                <div
-                  key={order.id}
-                  className="space-y-3 rounded-lg border border-border p-4"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <Link
-                      to={`/orders/${order.id}`}
-                      className="text-sm font-medium hover:underline"
-                    >
-                      {order.order_number}
-                    </Link>
-                    <OverallStatusBadge status={order.overall_status} />
+            <>
+              {canBulkAct ? (
+                <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/40 p-3 sm:flex-row sm:flex-wrap sm:items-center">
+                  <div className="flex items-center gap-2">
+                    <SelectionCheckbox
+                      checked={pageSelection === "all"}
+                      indeterminate={pageSelection === "some"}
+                      onCheckedChange={setPageSelected}
+                      label="Select all orders on this page"
+                    />
+                    <span className="text-sm font-medium">
+                      Select all on this page
+                    </span>
                   </div>
+                  <p
+                    className="text-sm text-muted-foreground tabular"
+                    aria-live="polite"
+                  >
+                    {formatNumber(selectedOrderIds.size)} selected
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+                    {canAssign ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={selectedOrderIds.size === 0}
+                        onClick={() => setBulkAssignOpen(true)}
+                      >
+                        Bulk assign
+                      </Button>
+                    ) : null}
+                    {canUpdateStatus ? (
+                      <Button
+                        size="sm"
+                        disabled={selectedOrderIds.size === 0}
+                        onClick={() => setBulkStatusOpen(true)}
+                      >
+                        Bulk update status
+                      </Button>
+                    ) : null}
+                    {selectedOrderIds.size > 0 ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setSelectedOrderIds(new Set())}
+                      >
+                        Clear
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+
+              {assignmentOrderSlice.rows.map((order) => {
+                const departments = assignedDepartments(order)
+
+                return (
+                  <div
+                    key={order.id}
+                    className="space-y-3 rounded-lg border border-border p-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        {canBulkAct ? (
+                          <SelectionCheckbox
+                            checked={selectedOrderIds.has(order.id)}
+                            onCheckedChange={() =>
+                              toggleOrderSelection(order.id)
+                            }
+                            label={`Select order ${order.order_number}`}
+                          />
+                        ) : null}
+                        <Link
+                          to={`/orders/${order.id}`}
+                          className="text-sm font-medium hover:underline"
+                        >
+                          {order.order_number}
+                        </Link>
+                      </div>
+                      <OverallStatusBadge status={order.overall_status} />
+                    </div>
 
                   {(["CUTTING", "OPERATOR"] as DepartmentCode[]).map(
                     (department) => {
@@ -435,18 +557,19 @@ export function TaskDetailsPage() {
                     },
                   )}
 
-                  {!canAssign && departments.length === 0 ? (
-                    <Alert>
-                      <AlertDescription>
-                        You have read-only access to this order. Status changes
-                        and reassignment are restricted to the assigned employee
-                        and administrators.
-                      </AlertDescription>
-                    </Alert>
-                  ) : null}
-                </div>
-              )
-            })
+                    {!canAssign && departments.length === 0 ? (
+                      <Alert>
+                        <AlertDescription>
+                          You have read-only access to this order. Status changes
+                          and reassignment are restricted to the assigned employee
+                          and administrators.
+                        </AlertDescription>
+                      </Alert>
+                    ) : null}
+                  </div>
+                )
+              })}
+            </>
           )}
         </CardContent>
         {orders.length > 0 ? (
@@ -552,6 +675,23 @@ export function TaskDetailsPage() {
           onOpenChange={(next) => !next && setStatusTarget(null)}
         />
       ) : null}
+
+      <BulkAssignDialog
+        open={bulkAssignOpen}
+        onOpenChange={setBulkAssignOpen}
+        count={selectedOrderIds.size}
+        selection={bulkSelection}
+        onCompleted={() => setSelectedOrderIds(new Set())}
+      />
+
+      <BulkStatusDialog
+        open={bulkStatusOpen}
+        onOpenChange={setBulkStatusOpen}
+        count={selectedOrderIds.size}
+        params={{}}
+        selection={bulkSelection}
+        onCompleted={() => setSelectedOrderIds(new Set())}
+      />
 
       <Button
         asChild

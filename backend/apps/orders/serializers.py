@@ -431,6 +431,9 @@ MAX_SELECTION_IDS = 1000
 #: update an unbounded number of rows.
 MAX_BULK_STATUS_ORDERS = 1000
 
+#: Upper bound on orders a single bulk assignment may touch.
+MAX_BULK_ASSIGN_ORDERS = 1000
+
 
 class SelectionInputSerializer(serializers.Serializer):
     """Validated, deduplicated multi-order selection input.
@@ -518,6 +521,47 @@ class OrderBulkStatusResultSerializer(serializers.Serializer):
     unchanged = serializers.IntegerField()
     skipped = serializers.IntegerField()
     failures = OrderBulkStatusFailureSerializer(many=True)
+
+
+class OrderBulkAssignSerializer(serializers.Serializer):
+    """Input for assigning one employee to a department on many orders at once.
+
+    The selection is resolved server-side against the caller's access scope, and
+    the employee is validated once with the same rules as a single assignment
+    (active user with an active membership in that department). Per-order
+    history is still appended by ``assign_employee``.
+    """
+
+    selection = SelectionInputSerializer()
+    department = serializers.ChoiceField(choices=Department.choices)
+    employee_id = serializers.UUIDField()
+
+    def validate(self, attrs):
+        from common.exceptions import BusinessRuleError
+
+        try:
+            attrs["employee_id"] = resolve_assignee(
+                attrs["employee_id"], attrs["department"]
+            )
+        except BusinessRuleError as exc:
+            detail = exc.detail
+            message = (
+                (detail.get("employee") or detail.get("department"))
+                if isinstance(detail, dict)
+                else str(detail)
+            )
+            raise serializers.ValidationError({"employee_id": message}) from None
+        return attrs
+
+
+class OrderBulkAssignResultSerializer(OrderBulkStatusResultSerializer):
+    """Outcome of a bulk assignment.
+
+    ``updated`` counts orders whose assignee changed; ``unchanged`` counts orders
+    already assigned to the requested employee (accepted no-ops, no history
+    row); ``skipped`` counts orders the caller could not change, with a bounded
+    ``failures`` preview.
+    """
 
 
 class AssignmentSerializer(serializers.Serializer):

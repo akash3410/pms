@@ -75,6 +75,12 @@ export interface BulkStatusInput {
   note?: string
 }
 
+export interface BulkAssignInput {
+  selection: SelectionResolveInput
+  department: DepartmentCode
+  employee_id: string
+}
+
 /** One order a bulk status update could not change, with the reason. */
 export interface BulkStatusFailure {
   order_id: string
@@ -88,6 +94,19 @@ export interface BulkStatusResult {
   /** Orders already at the requested status (accepted no-ops). */
   unchanged: number
   /** Orders the caller could not act on; never silently ignored. */
+  skipped: number
+  /** Bounded preview of `skipped` orders. */
+  failures: BulkStatusFailure[]
+}
+
+/** `apps.orders.serializers.OrderBulkAssignResultSerializer`. */
+export interface BulkAssignResult {
+  total: number
+  /** Orders whose assignee changed. */
+  updated: number
+  /** Orders already assigned to the requested employee (accepted no-ops). */
+  unchanged: number
+  /** Orders the caller could not change; never silently ignored. */
   skipped: number
   /** Bounded preview of `skipped` orders. */
   failures: BulkStatusFailure[]

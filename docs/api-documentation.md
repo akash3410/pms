@@ -103,6 +103,7 @@ reassigns silently. Non-role fields (`full_name`, `employee_code`, `email`,
 | GET | `/api/v1/orders/{id}/generated-image/` | ADMIN or assignee | primary generated card (legacy-compatible) |
 | POST | `/api/v1/orders/selection/` | any `orders.view_order` holder | resolve a selection into an authoritative, scoped set |
 | POST | `/api/v1/orders/bulk-status/` | `production.update_status` | update one department status across a resolved selection |
+| POST | `/api/v1/orders/bulk-assign/` | `orders.assign_order` | assign one employee to one department across a resolved selection |
 
 Both legacy image endpoints accept `?download=1`, which answers with
 `Content-Disposition: attachment` and a readable filename
@@ -187,6 +188,30 @@ and nests the same selection payload:
 |--------|-----|------|-------|
 | PATCH | `/api/v1/orders/{id}/assign/` | ADMIN | `{department, employee_id}` (re)assign |
 | GET | `/api/v1/orders/{id}/assignments/` | ADMIN or assignee | assignment history |
+| POST | `/api/v1/orders/bulk-assign/` | `orders.assign_order` | assign one employee to one department across a resolved selection |
+
+`POST /api/v1/orders/bulk-assign/` takes the same nested `selection` payload as
+`bulk-status`, plus `department` and `employee_id`:
+
+```json
+{
+  "selection": {"mode": "ids", "ids": ["<uuid>"]},
+  "department": "CUTTING",
+  "employee_id": "<uuid>"
+}
+```
+
+- The employee is validated once (active user with an active membership in the
+department) before any order is touched; an ineligible employee is a field-level
+`400` and nothing changes.
+- Each selected order is reassigned through the normal assignment service, so
+  immutable assignment history is appended and the department status (and any
+  completion credit) is preserved.
+- The response is `{total, updated, unchanged, skipped, failures}`: `updated`
+  counts orders whose assignee changed, `unchanged` counts orders already
+  assigned to that employee (accepted no-ops, no history row), and `skipped`
+  counts orders the caller could not change, with a bounded `failures` preview.
+  A selection larger than 1000 orders is a `400`.
 
 ### Production
 | Method | URL | Role | Notes |

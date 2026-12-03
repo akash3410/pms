@@ -137,6 +137,160 @@ class TestStatusUpdates:
         assert ProductionStatusHistory.objects.filter(order_id=order_id).count() == 3
 
 
+class TestOperatorRequiresCuttingComplete:
+    """Operator completion is blocked until the order's cutting is completed."""
+
+    def test_operator_cannot_complete_before_cutting(
+        self, admin_user, cutting_user, operator_user
+    ):
+        order_id = _make_order(
+            admin_user, cutting_user, operator_user, number="ORD-SEQ-1"
+        )
+        resp = auth_client(operator_user).patch(
+            f"/api/v1/orders/{order_id}/status/",
+            {"status": ProductionStatus.COMPLETED},
+            format="json",
+        )
+        assert resp.status_code == 400
+        assert "cutting" in resp.data["detail"]["status"]
+        order = Order.objects.get(pk=order_id)
+        assert order.operator_status == ProductionStatus.PENDING
+        assert order.overall_status == OverallStatus.PENDING
+        assert ProductionStatusHistory.objects.filter(order_id=order_id).count() == 0
+
+    def test_operator_can_complete_after_cutting(
+        self, admin_user, cutting_user, operator_user
+    ):
+        order_id = _make_order(
+            admin_user, cutting_user, operator_user, number="ORD-SEQ-2"
+        )
+        auth_client(cutting_user).patch(
+            f"/api/v1/orders/{order_id}/status/",
+            {"status": ProductionStatus.COMPLETED},
+            format="json",
+        )
+        resp = auth_client(operator_user).patch(
+            f"/api/v1/orders/{order_id}/status/",
+            {"status": ProductionStatus.COMPLETED},
+            format="json",
+        )
+        assert resp.status_code == 200, resp.data
+        assert Order.objects.get(pk=order_id).overall_status == OverallStatus.COMPLETED
+
+    def test_operator_can_reopen_own_department_after_cutting_reopens(
+        self, admin_user, cutting_user, operator_user
+    ):
+        order_id = _make_order(
+            admin_user, cutting_user, operator_user, number="ORD-SEQ-3"
+        )
+        admin = auth_client(admin_user)
+        admin.patch(
+            f"/api/v1/orders/{order_id}/status/",
+            {"department": Department.CUTTING, "status": ProductionStatus.COMPLETED},
+            format="json",
+        )
+        auth_client(operator_user).patch(
+            f"/api/v1/orders/{order_id}/status/",
+            {"status": ProductionStatus.COMPLETED},
+            format="json",
+        )
+        admin.patch(
+            f"/api/v1/orders/{order_id}/status/",
+            {"department": Department.CUTTING, "status": ProductionStatus.PENDING},
+            format="json",
+        )
+        resp = auth_client(operator_user).patch(
+            f"/api/v1/orders/{order_id}/status/",
+            {"status": ProductionStatus.PENDING},
+            format="json",
+        )
+        assert resp.status_code == 200, resp.data
+        assert Order.objects.get(pk=order_id).operator_status == ProductionStatus.PENDING
+
+    def test_admin_override_still_allowed(
+        self, admin_user, cutting_user, operator_user
+    ):
+        order_id = _make_order(
+            admin_user, cutting_user, operator_user, number="ORD-SEQ-4"
+        )
+        resp = auth_client(admin_user).patch(
+            f"/api/v1/orders/{order_id}/status/",
+            {"department": Department.OPERATOR, "status": ProductionStatus.COMPLETED},
+            format="json",
+        )
+        assert resp.status_code == 200, resp.data
+        assert Order.objects.get(pk=order_id).operator_status == ProductionStatus.COMPLETED
+
+
+class TestCuttingCannotReopenAfterOperatorCompletes:
+    """Once the operator completed, cutting cannot be sent back to pending."""
+
+    def _completed_order(self, admin_user, cutting_user, operator_user, number):
+        order_id = _make_order(admin_user, cutting_user, operator_user, number=number)
+        auth_client(cutting_user).patch(
+            f"/api/v1/orders/{order_id}/status/",
+            {"status": ProductionStatus.COMPLETED},
+            format="json",
+        )
+        auth_client(operator_user).patch(
+            f"/api/v1/orders/{order_id}/status/",
+            {"status": ProductionStatus.COMPLETED},
+            format="json",
+        )
+        return order_id
+
+    def test_cutting_cannot_reopen_after_operator_completes(
+        self, admin_user, cutting_user, operator_user
+    ):
+        order_id = self._completed_order(
+            admin_user, cutting_user, operator_user, "ORD-SEQ-5"
+        )
+        resp = auth_client(cutting_user).patch(
+            f"/api/v1/orders/{order_id}/status/",
+            {"status": ProductionStatus.PENDING},
+            format="json",
+        )
+        assert resp.status_code == 400
+        assert "operator" in resp.data["detail"]["status"]
+        order = Order.objects.get(pk=order_id)
+        assert order.cutting_status == ProductionStatus.COMPLETED
+        assert order.operator_status == ProductionStatus.COMPLETED
+        assert order.overall_status == OverallStatus.COMPLETED
+        assert ProductionStatusHistory.objects.filter(order_id=order_id).count() == 2
+
+    def test_cutting_can_still_reconfirm_completed(
+        self, admin_user, cutting_user, operator_user
+    ):
+        order_id = self._completed_order(
+            admin_user, cutting_user, operator_user, "ORD-SEQ-6"
+        )
+        resp = auth_client(cutting_user).patch(
+            f"/api/v1/orders/{order_id}/status/",
+            {"status": ProductionStatus.COMPLETED},
+            format="json",
+        )
+        # Same-status request stays an accepted no-op, not a blocked one.
+        assert resp.status_code == 200, resp.data
+        assert ProductionStatusHistory.objects.filter(order_id=order_id).count() == 2
+
+    def test_admin_can_reopen_cutting_after_operator_completes(
+        self, admin_user, cutting_user, operator_user
+    ):
+        order_id = self._completed_order(
+            admin_user, cutting_user, operator_user, "ORD-SEQ-7"
+        )
+        resp = auth_client(admin_user).patch(
+            f"/api/v1/orders/{order_id}/status/",
+            {"department": Department.CUTTING, "status": ProductionStatus.PENDING},
+            format="json",
+        )
+        assert resp.status_code == 200, resp.data
+        order = Order.objects.get(pk=order_id)
+        assert order.cutting_status == ProductionStatus.PENDING
+        assert order.operator_status == ProductionStatus.COMPLETED
+        assert order.overall_status == OverallStatus.IN_PROGRESS
+
+
 class TestHistory:
     def test_history_endpoint(self, admin_user, cutting_user, operator_user):
         order_id = _make_order(admin_user, cutting_user, operator_user)

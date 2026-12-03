@@ -10,7 +10,7 @@ from rest_framework.test import APIClient
 
 from apps.accounts.models import User
 from apps.orders.images import generate_order_card_image
-from apps.orders.models import Order
+from apps.orders.models import AssignmentHistory, Order
 from apps.orders.serializers import MAX_SELECTION_IDS
 from apps.production.models import ProductionStatusHistory
 from common.enums import Department, OverallStatus
@@ -917,6 +917,81 @@ class TestBulkStatusUpdate:
         theirs.refresh_from_db()
         assert theirs.cutting_status == "PENDING"
 
+    def test_operator_completion_skipped_until_cutting_is_complete(
+        self, admin_user, cutting_user, operator_user
+    ):
+        ready = self._order(
+            admin_user,
+            cutting_user,
+            operator_user,
+            "ORD-BULK-OP-READY",
+            cutting_status="COMPLETED",
+        )
+        not_cut = self._order(
+            admin_user, cutting_user, operator_user, "ORD-BULK-OP-PENDING"
+        )
+        resp = auth_client(operator_user).post(
+            self.URL,
+            {
+                "selection": {
+                    "mode": "ids",
+                    "ids": [str(ready.id), str(not_cut.id)],
+                },
+                "department": Department.OPERATOR,
+                "status": "COMPLETED",
+            },
+            format="json",
+        )
+        assert resp.status_code == 200, resp.data
+        assert resp.data["total"] == 2
+        assert resp.data["updated"] == 1
+        assert resp.data["skipped"] == 1
+        assert resp.data["failures"][0]["order_id"] == str(not_cut.id)
+        ready.refresh_from_db()
+        not_cut.refresh_from_db()
+        assert ready.operator_status == "COMPLETED"
+        assert not_cut.operator_status == "PENDING"
+
+    def test_cutting_reopen_skipped_after_operator_completes(
+        self, admin_user, cutting_user, operator_user
+    ):
+        finished = self._order(
+            admin_user,
+            cutting_user,
+            operator_user,
+            "ORD-BULK-CUT-DONE",
+            cutting_status="COMPLETED",
+            operator_status="COMPLETED",
+        )
+        reopenable = self._order(
+            admin_user,
+            cutting_user,
+            operator_user,
+            "ORD-BULK-CUT-REOPEN",
+            cutting_status="COMPLETED",
+        )
+        resp = auth_client(cutting_user).post(
+            self.URL,
+            {
+                "selection": {
+                    "mode": "ids",
+                    "ids": [str(finished.id), str(reopenable.id)],
+                },
+                "department": Department.CUTTING,
+                "status": "PENDING",
+            },
+            format="json",
+        )
+        assert resp.status_code == 200, resp.data
+        assert resp.data["total"] == 2
+        assert resp.data["updated"] == 1
+        assert resp.data["skipped"] == 1
+        assert resp.data["failures"][0]["order_id"] == str(finished.id)
+        finished.refresh_from_db()
+        reopenable.refresh_from_db()
+        assert finished.cutting_status == "COMPLETED"
+        assert reopenable.cutting_status == "PENDING"
+
     def test_selection_size_is_capped(
         self, admin_user, cutting_user, operator_user, monkeypatch
     ):
@@ -962,6 +1037,143 @@ class TestBulkStatusUpdate:
                 "selection": {"mode": "matching"},
                 "department": Department.CUTTING,
                 "status": "COMPLETED",
+            },
+            format="json",
+        )
+        assert resp.status_code == 403
+
+
+class TestBulkAssign:
+    """POST /orders/bulk-assign/ — one assignee change over a selection."""
+
+    URL = "/api/v1/orders/bulk-assign/"
+
+    @staticmethod
+    def _order(admin_user, cutting_user, operator_user, number, **overrides):
+        return Order.objects.create(
+            order_number=number,
+            original_image=_multipart_image(),
+            cutting_man=cutting_user,
+            operator=operator_user,
+            created_by=admin_user,
+            **overrides,
+        )
+
+    @staticmethod
+    def _cutter(username, code):
+        return grant_role(
+            User.objects.create_user(
+                username=username,
+                password="x",
+                employee_code=code,
+                full_name=f"Cutter {code}",
+            ),
+            "CUTTING_MAN",
+        )
+
+    def test_admin_reassigns_cutting_across_explicit_ids(
+        self, admin_user, cutting_user, operator_user
+    ):
+        first = self._order(admin_user, cutting_user, operator_user, "ORD-ASSIGN-1")
+        second = self._order(admin_user, cutting_user, operator_user, "ORD-ASSIGN-2")
+        replacement = self._cutter("assign-cutter", "CUT-880")
+        resp = auth_client(admin_user).post(
+            self.URL,
+            {
+                "selection": {
+                    "mode": "ids",
+                    "ids": [str(first.id), str(second.id), str(first.id)],
+                },
+                "department": Department.CUTTING,
+                "employee_id": str(replacement.pk),
+            },
+            format="json",
+        )
+        assert resp.status_code == 200, resp.data
+        assert resp.data["total"] == 2
+        assert resp.data["updated"] == 2
+        assert resp.data["unchanged"] == 0
+        assert resp.data["skipped"] == 0
+        for order in (first, second):
+            order.refresh_from_db()
+            assert order.cutting_man_id == replacement.pk
+            # Reassignment never moves status or credit.
+            assert order.cutting_status == "PENDING"
+            assert order.operator_id == operator_user.pk
+            assert AssignmentHistory.objects.filter(
+                order=order, department=Department.CUTTING
+            ).count() == 1
+
+    def test_already_assigned_is_unchanged_without_history(
+        self, admin_user, cutting_user, operator_user
+    ):
+        order = self._order(admin_user, cutting_user, operator_user, "ORD-ASSIGN-NOOP")
+        resp = auth_client(admin_user).post(
+            self.URL,
+            {
+                "selection": {"mode": "ids", "ids": [str(order.id)]},
+                "department": Department.CUTTING,
+                "employee_id": str(cutting_user.pk),
+            },
+            format="json",
+        )
+        assert resp.status_code == 200, resp.data
+        assert resp.data["updated"] == 0
+        assert resp.data["unchanged"] == 1
+        assert resp.data["skipped"] == 0
+        assert not AssignmentHistory.objects.filter(order=order).exists()
+
+    def test_ineligible_employee_is_a_validation_error(
+        self, admin_user, cutting_user, operator_user
+    ):
+        order = self._order(admin_user, cutting_user, operator_user, "ORD-ASSIGN-BAD")
+        # An Operator cannot be assigned to the cutting department.
+        resp = auth_client(admin_user).post(
+            self.URL,
+            {
+                "selection": {"mode": "ids", "ids": [str(order.id)]},
+                "department": Department.CUTTING,
+                "employee_id": str(operator_user.pk),
+            },
+            format="json",
+        )
+        assert resp.status_code == 400
+        assert "employee_id" in resp.data["errors"]
+        order.refresh_from_db()
+        assert order.cutting_man_id == cutting_user.pk
+
+    def test_selection_size_is_capped(
+        self, admin_user, cutting_user, operator_user, monkeypatch
+    ):
+        from apps.orders import views as order_views
+
+        monkeypatch.setattr(order_views, "MAX_BULK_ASSIGN_ORDERS", 0)
+        self._order(admin_user, cutting_user, operator_user, "ORD-ASSIGN-CAP")
+        resp = auth_client(admin_user).post(
+            self.URL,
+            {
+                "selection": {"mode": "matching"},
+                "department": Department.CUTTING,
+                "employee_id": str(cutting_user.pk),
+            },
+            format="json",
+        )
+        assert resp.status_code == 400
+        assert "selection" in resp.data["detail"]
+
+    def test_requires_assign_permission(self, db):
+        user = User.objects.create_user(
+            username="assign-noperm",
+            password="x",
+            employee_code="NOP-881",
+            full_name="Assign No Perm",
+        )
+        resp = auth_client(user).post(
+            self.URL,
+            {
+                "selection": {"mode": "matching"},
+                "department": Department.CUTTING,
+                "employee_id": str(uuid.uuid4()),
             },
             format="json",
         )

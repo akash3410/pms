@@ -31,6 +31,18 @@ _ASSIGNEE_FIELD = {
 UPDATE_STATUS_PERMISSION = "production.update_status"
 CREATE_NOTE_PERMISSION = "orders.create_note"
 
+#: Raised when an operator tries to finish work before cutting has finished.
+CUTTING_INCOMPLETE_MESSAGE = (
+    "This order is not completed from cutting yet, so the operator status "
+    "cannot be set to completed."
+)
+
+#: Raised when cutting tries to reopen after the operator already finished.
+OPERATOR_COMPLETED_MESSAGE = (
+    "The operator has already completed this order, so the cutting status "
+    "cannot be set back to pending."
+)
+
 
 def departments_for_user_on_order(order: Order, user) -> list[str]:
     """Departments of this order where ``user`` is the current assignee."""
@@ -136,6 +148,31 @@ def update_department_status(
 
         if previous == new_status:
             return locked
+
+        # Work sequencing: operator work depends on the cut pieces, so an
+        # operator may not mark their department COMPLETED while cutting is
+        # still pending. Administrators (ALL scope) keep the override. The
+        # cut status is read from the locked row so a concurrent cutting
+        # update cannot race this decision.
+        if (
+            department == Department.OPERATOR
+            and new_status == ProductionStatus.COMPLETED
+            and locked.cutting_status != ProductionStatus.COMPLETED
+            and not admin_scope
+        ):
+            raise BusinessRuleError({"status": CUTTING_INCOMPLETE_MESSAGE})
+
+        # Work sequencing, reverse direction: once the operator has finished,
+        # the completed work must not be invalidated by sending cutting back to
+        # PENDING. Administrators (ALL scope) keep the override. The operator
+        # status is read from the locked row for the same race-free reason.
+        if (
+            department == Department.CUTTING
+            and new_status == ProductionStatus.PENDING
+            and locked.operator_status == ProductionStatus.COMPLETED
+            and not admin_scope
+        ):
+            raise BusinessRuleError({"status": OPERATOR_COMPLETED_MESSAGE})
 
         setattr(locked, field, new_status)
         locked.save()  # recomputes overall_status

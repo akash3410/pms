@@ -32,11 +32,14 @@ from common.exceptions import BusinessRuleError
 from .models import Order, OrderImage, Task
 from .selectors import order_assignments, orders_for_user, resolve_selection
 from .serializers import (
+    MAX_BULK_ASSIGN_ORDERS,
     MAX_BULK_STATUS_ORDERS,
     AssignmentHistorySerializer,
     AssignmentSerializer,
     BatchOrderCreateSerializer,
     CombinedOrderCreateSerializer,
+    OrderBulkAssignResultSerializer,
+    OrderBulkAssignSerializer,
     OrderBulkStatusResultSerializer,
     OrderBulkStatusSerializer,
     OrderCreateSerializer,
@@ -97,6 +100,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         "image_generated": "orders.view_media",
         "selection": "orders.view_order",
         "bulk_status": "production.update_status",
+        "bulk_assign": "orders.assign_order",
         "original_image": "orders.view_media",
         "generated_image": "orders.view_media",
         "order_status": "production.update_status",
@@ -322,6 +326,97 @@ class OrderViewSet(viewsets.ModelViewSet):
             return Response({"detail": exc.detail}, status=status.HTTP_400_BAD_REQUEST)
         order.refresh_from_db()
         return Response(OrderSerializer(order, context={"request": request}).data)
+
+    @extend_schema(
+        request=OrderBulkAssignSerializer,
+        responses={200: OrderBulkAssignResultSerializer},
+    )
+    @action(detail=False, methods=["post"], url_path="bulk-assign")
+    def bulk_assign(self, request):
+        """Assign one employee to a department across a resolved selection.
+
+        The selection is resolved against ``get_queryset()`` (``orders.view_order``
+        scoping) exactly like ``selection`` / ``bulk_status``, so the set acted on
+        can never include an order the caller cannot see. The employee is
+        validated once by the serializer; each order is then reassigned through
+        ``assign_employee``, which appends immutable history and keeps the
+        department's current status (completion credit never moves).
+
+        Orders already assigned to the requested employee are accepted no-ops and
+        reported as ``unchanged``; orders that cannot be changed are ``skipped``
+        with their reason rather than silently dropped. Each order commits in its
+        own transaction.
+        """
+        serializer = OrderBulkAssignSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        selection = data["selection"]
+        mode = selection["mode"]
+        department = data["department"]
+        employee = data["employee_id"]
+
+        scoped = self.get_queryset()
+        source = scoped if mode == "ids" else self.filter_queryset(scoped)
+        resolved, _, _ = resolve_selection(
+            source,
+            mode=mode,
+            ids=selection.get("ids"),
+            excluded_ids=selection.get("excluded_ids"),
+        )
+
+        total = resolved.count()
+        if total > MAX_BULK_ASSIGN_ORDERS:
+            return Response(
+                {
+                    "detail": {
+                        "selection": (
+                            f"This selection covers {total} orders; a bulk "
+                            f"assignment is limited to {MAX_BULK_ASSIGN_ORDERS}. "
+                            "Narrow the selection and try again."
+                        )
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        assignee_field = (
+            "cutting_man_id" if department == Department.CUTTING else "operator_id"
+        )
+        updated = unchanged = 0
+        failures: list[dict[str, str]] = []
+
+        for order in resolved.order_by("pk").iterator(chunk_size=200):
+            if getattr(order, assignee_field) == employee.pk:
+                # Accepted no-op: no history row, no image regeneration.
+                unchanged += 1
+                continue
+            try:
+                assign_employee(
+                    order=order,
+                    department=department,
+                    new_employee=employee,
+                    assigned_by=request.user,
+                )
+            except BusinessRuleError as exc:
+                detail = exc.detail
+                message = (
+                    detail
+                    if isinstance(detail, str)
+                    else "; ".join(f"{key}: {value}" for key, value in detail.items())
+                )
+                failures.append({"order_id": str(order.pk), "detail": message})
+                continue
+            updated += 1
+
+        return Response(
+            {
+                "total": total,
+                "updated": updated,
+                "unchanged": unchanged,
+                "skipped": len(failures),
+                "failures": failures[:BULK_FAILURES_PREVIEW_LIMIT],
+            }
+        )
 
     @extend_schema(responses={200: AssignmentHistorySerializer(many=True)})
     @action(detail=True, methods=["get"], url_path="assignments")

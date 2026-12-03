@@ -148,6 +148,26 @@ Clients cannot set `overall_status` directly.
   the employee who actually performed the work. Reassignment also preserves the
   department's current status (see Rule B above).
 
+## Work sequencing
+
+An order's operator department cannot be set to `COMPLETED` while its cutting
+department is still `PENDING`. Operators (every actor without `ALL` scope on
+`production.update_status`) receive a `400` explaining that cutting is not
+completed yet. In a bulk update such an order is counted as `skipped` with its
+reason, and the rest of the selection still proceeds.
+
+Administrators (`ALL` scope) keep the documented override and may complete
+either department in any order.
+
+The rule is directional per department and covers both hand-offs:
+
+- Operator `-> COMPLETED` is blocked while cutting is `PENDING`.
+- Cutting `-> PENDING` is blocked once the operator is `COMPLETED`, because the
+  finished operator work must not be invalidated by reopening the cut.
+
+So if cutting is reopened after the operator already completed, only an
+administrator can do it; the operator can still reopen their own department.
+
 ## Production status history
 
 Every **real** transition is appended to immutable `ProductionStatusHistory`

@@ -6,6 +6,8 @@ import type {
   AssignInput,
   BatchOrderCreateInput,
   BatchOrderCreateResult,
+  BulkAssignInput,
+  BulkAssignResult,
   BulkStatusInput,
   BulkStatusResult,
   CombinedOrderCreateInput,
@@ -58,6 +60,14 @@ export const ordersApi = {
     post<BulkStatusResult>("/orders/bulk-status/", input, {
       params: pruneParams({ ...params }),
     }),
+
+  /**
+   * POST /orders/bulk-assign/ — assigns one employee to one department across a
+   * resolved selection. Orders already assigned to that employee are reported as
+   * unchanged; orders that cannot be changed are skipped with their reason.
+   */
+  bulkAssign: (input: BulkAssignInput) =>
+    post<BulkAssignResult>("/orders/bulk-assign/", input),
 
   /**
    * POST /orders/ — multipart: the order number, the original card image and the

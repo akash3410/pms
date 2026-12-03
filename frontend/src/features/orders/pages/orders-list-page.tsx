@@ -1,4 +1,4 @@
-import { ClipboardList, LayoutGrid, List, Plus } from "lucide-react"
+import { ClipboardList, LayoutGrid, List, Plus, RefreshCw } from "lucide-react"
 import * as React from "react"
 import { Link, useNavigate, useSearchParams } from "react-router-dom"
 
@@ -392,14 +392,27 @@ export function OrdersListPage() {
         description="Every production order you can access, with its current assignments and derived status."
         crumbs={[{ label: "Orders" }]}
         actions={
-          <Can permission="orders.create_order">
-            <Button asChild>
-              <Link to="/orders/new">
-                <Plus className="size-4" />
-                New order
-              </Link>
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void query.refetch()}
+              disabled={query.isFetching}
+            >
+              <RefreshCw
+                className={query.isFetching ? "size-4 animate-spin" : "size-4"}
+              />
+              Refresh
             </Button>
-          </Can>
+            <Can permission="orders.create_order">
+              <Button asChild>
+                <Link to="/orders/new">
+                  <Plus className="size-4" />
+                  New order
+                </Link>
+              </Button>
+            </Can>
+          </>
         }
       />
 
