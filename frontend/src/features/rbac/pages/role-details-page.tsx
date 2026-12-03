@@ -368,13 +368,13 @@ export function PermissionEditor({
               </div>
 
               {!isCollapsed ? (
-                <ul className="divide-y divide-border">
+                <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {permissions.map((permission) => {
                     const checked = permission.key in draft
                     return (
                       <li
                         key={permission.key}
-                        className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between"
+                        className="border rounded-md p-3 shadow-sm flex flex-col gap-2 sm:items-center sm:justify-between"
                       >
                         <div className="flex items-start gap-2.5">
                           <Checkbox
@@ -486,7 +486,7 @@ function RoleHistory({ roleId }: { roleId: string }) {
     )
 
   return (
-    <ul className="divide-y divide-border">
+    <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       {query.data.map((event) => (
         <li key={event.id} className="flex flex-wrap items-start justify-between gap-2 p-3">
           <div>
