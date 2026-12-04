@@ -65,7 +65,7 @@ export const NAV_SECTIONS: NavSection[] = [
         label: "Tasks",
         to: "/tasks",
         icon: Layers,
-        permissions: ["orders.view_order"],
+        permissions: ["tasks.view_tasks"],
       },
       {
         label: "My work",

@@ -886,8 +886,8 @@ class TaskViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = TaskSerializer
     permission_classes = [IsAuthenticated, IsActiveUser, RBACPermission]
     permission_map = {
-        "list": "orders.view_order",
-        "retrieve": "orders.view_order",
+        "list": "tasks.view_tasks",
+        "retrieve": "tasks.view_tasks",
     }
     http_method_names = ["get", "head", "options"]
     filterset_fields = ["creation_mode"]

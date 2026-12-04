@@ -224,8 +224,12 @@ department) before any order is touched; an ineligible employee is a field-level
 ### Tasks
 | Method | URL | Role | Notes |
 |--------|-----|------|-------|
-| GET | `/api/v1/tasks/` | ADMIN or employee with `orders.view_order` | list Tasks (filter/search/paginate) |
-| GET | `/api/v1/tasks/{id}/` | ADMIN or employee with `orders.view_order` | retrieve Task with associated Orders |
+| GET | `/api/v1/tasks/` | role with `tasks.view_tasks` | list Tasks (filter/search/paginate) |
+| GET | `/api/v1/tasks/{id}/` | role with `tasks.view_tasks` | retrieve Task with associated Orders |
+
+The Task list is gated by its own `tasks.view_tasks` permission (scope `ALL`),
+not by `orders.view_order`: only roles an administrator grants it to can see
+Tasks. The `ADMIN` role holds it by default.
 
 Tasks are grouping/container entities only. They do NOT own production
 assignments, statuses, completion records, or employee targets. All production

@@ -117,7 +117,7 @@ const QUICK_LINKS: QuickLink[] = [
     label: "Tasks",
     description: "Work through the task queues for your department.",
     icon: Layers,
-    permissions: ["orders.view_order"],
+    permissions: ["tasks.view_tasks"],
   },
   {
     to: "/targets",

@@ -338,7 +338,7 @@ export function AppRouter() {
           <Route
             path="tasks"
             element={
-              <RequirePermission permission={["orders.view_order"]}>
+              <RequirePermission permission={["tasks.view_tasks"]}>
                 <TaskListPage />
               </RequirePermission>
             }
@@ -346,7 +346,7 @@ export function AppRouter() {
           <Route
             path="tasks/:taskId"
             element={
-              <RequirePermission permission={["orders.view_order"]}>
+              <RequirePermission permission={["tasks.view_tasks"]}>
                 <TaskDetailsPage />
               </RequirePermission>
             }

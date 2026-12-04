@@ -28,6 +28,8 @@ PERMISSION_CATALOGUE: dict[str, tuple[str, tuple[str, ...]]] = {
     "orders.view_history": ("View production history", (ALL, ASSIGNED, DEPARTMENT)),
     "orders.view_assignments": ("View assignment history", (ALL, ASSIGNED, DEPARTMENT)),
     "orders.view_media": ("View order images", (ALL, ASSIGNED, DEPARTMENT)),
+    # -- Tasks -------------------------------------------------------------
+    "tasks.view_tasks": ("View task list", (ALL,)),
     # -- Production --------------------------------------------------------
     "production.update_status": ("Update production status", (ALL, ASSIGNED, DEPARTMENT)),
     "production.view_status_history": (
@@ -82,6 +84,7 @@ SYSTEM_PERMISSION_PREFIX = "system."
 #: Modules that have a queryset scope registry and may receive custom keys.
 SCOPE_MODULES = (
     "orders",
+    "tasks",
     "production",
     "employees",
     "targets",

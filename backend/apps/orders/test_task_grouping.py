@@ -220,6 +220,37 @@ class TestOtherModesKeepOneTask:
         assert Task.objects.get().creation_mode == "single"
 
 
+class TestTaskListPermission:
+    """The Task list is gated by the dedicated ``tasks.view_tasks`` permission."""
+
+    def _task_id(self, admin_user, cutting_user, operator_user):
+        response = _batch(
+            auth_client(admin_user),
+            ["ORD-PERM-1"],
+            cutting=cutting_user,
+            operator=operator_user,
+        )
+        assert response.status_code == 201, response.data
+        return response.data["task"]["id"]
+
+    def test_employee_without_permission_cannot_read_tasks(
+        self, admin_user, cutting_user, operator_user
+    ):
+        task_id = self._task_id(admin_user, cutting_user, operator_user)
+        client = auth_client(cutting_user)
+        assert client.get("/api/v1/tasks/").status_code == 403
+        assert client.get(f"/api/v1/tasks/{task_id}/").status_code == 403
+
+    def test_admin_can_read_tasks(self, admin_user, cutting_user, operator_user):
+        task_id = self._task_id(admin_user, cutting_user, operator_user)
+        client = auth_client(admin_user)
+        listing = client.get("/api/v1/tasks/")
+        assert listing.status_code == 200, listing.data
+        assert listing.data["count"] == 1
+        detail = client.get(f"/api/v1/tasks/{task_id}/")
+        assert detail.status_code == 200, detail.data
+
+
 class TestTaskDetailsReflectsGroupedOrders:
     def test_task_detail_lists_every_order_and_image(
         self, admin_user, cutting_user, operator_user

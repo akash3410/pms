@@ -71,7 +71,7 @@ export function TaskListPage() {
     setSearchParams(next, { replace: true })
   }
 
-  if (!can("orders.view_order")) {
+  if (!can("tasks.view_tasks")) {
     return null
   }
 
