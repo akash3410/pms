@@ -3,7 +3,9 @@ from .base import *  # noqa: F401,F403
 
 DEBUG = True
 
-ALLOWED_HOSTS = ["localhost", "127.0.0.1", "0.0.0.0"]
+# Dev-only: accept any Host header so a physical device on the LAN can reach
+# the dev server even when its IP changes (DHCP). Never use this in production.
+ALLOWED_HOSTS = ["*"]
 
 # Local dev: allow all origins for convenience. Lock this down in production.
 CORS_ALLOW_ALL_ORIGINS = True
