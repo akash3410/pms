@@ -232,6 +232,40 @@ SIMPLE_JWT = {
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="no-reply@poms.local")
 # Base URL used in invitation / password-reset links.
 FRONTEND_URL = env("FRONTEND_URL", default="http://localhost:3000")
+
+
+def _public_base_url() -> str:
+    """Validate the optional public origin used for absolute API links.
+
+    When set, serializers build image/API URLs from this origin instead of the
+    incoming request's ``Host`` header. That makes links independent of the host
+    the backend happened to receive (a proxy hop, a tunnel or a LAN IP a phone
+    cannot route to). An optional path prefix (``https://host/poms``) is kept
+    and prepended to every generated path.
+
+    Unset is the default and preserves the previous request-based behaviour.
+    """
+    from urllib.parse import urlsplit
+
+    raw = (env("POMS_PUBLIC_BASE_URL", default="") or "").strip().rstrip("/")
+    if not raw:
+        return ""
+    parsed = urlsplit(raw)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ImproperlyConfigured(
+            "POMS_PUBLIC_BASE_URL must be an absolute http(s) URL, "
+            "e.g. https://poms.example.com"
+        )
+    if parsed.username or parsed.password:
+        raise ImproperlyConfigured(
+            "POMS_PUBLIC_BASE_URL must not contain credentials."
+        )
+    return raw
+
+
+# Public origin for absolute links embedded in API responses. Optional: empty
+# keeps request-``Host``-based URLs (existing behaviour).
+POMS_PUBLIC_BASE_URL = _public_base_url()
 # Invitation lifetime is configurable by a superuser through the API, bounded
 # by a hard maximum of 7 days in apps.accounts.services.
 INVITATION_EXPIRY_HOURS = env_int("INVITATION_EXPIRY_HOURS", default=72)

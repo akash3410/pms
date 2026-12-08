@@ -9,6 +9,7 @@ from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 
 from apps.accounts.permissions import IsActiveUser
@@ -72,6 +73,22 @@ SELECTION_PREVIEW_LIMIT = 200
 #: Most failures echoed back by a bulk action. The counts are never truncated.
 BULK_FAILURES_PREVIEW_LIMIT = 25
 
+#: Actions whose body is produced by Django (``FileResponse`` / ``HttpResponse``)
+#: rather than by a DRF renderer. The request ``Accept`` header does not describe
+#: these bodies, so content negotiation is bypassed for them; JSON stays the
+#: accepted renderer so 401/403/404 responses are still JSON. Keep this in sync
+#: when a new binary image action is added (covered by
+#: ``test_media_negotiation.py``).
+BINARY_IMAGE_ACTIONS = frozenset(
+    {
+        "preview_image",
+        "original_image",
+        "generated_image",
+        "image_original",
+        "image_generated",
+    }
+)
+
 
 class OrderViewSet(viewsets.ModelViewSet):
     """Order management.
@@ -83,6 +100,14 @@ class OrderViewSet(viewsets.ModelViewSet):
 
     serializer_class = OrderSerializer
     permission_classes = [IsAuthenticated, IsActiveUser, RBACPermission]
+    # NOTE on media authorization scope (audit RC-4, unchanged by design):
+    # image actions require ``orders.view_media`` while visibility uses
+    # ``orders.view_order``. Both default to ASSIGNED for production roles, so
+    # they agree today. A custom role that widens ``orders.view_order`` to
+    # DEPARTMENT without widening ``orders.view_media`` sees an order but gets
+    # 404 for its images — an out-of-scope object is answered as 404, never 403,
+    # so its existence is not leaked. Changing that scope is a business-policy
+    # decision; it is deliberately not widened here.
     permission_map = {
         "list": "orders.view_order",
         "retrieve": "orders.view_order",
@@ -119,6 +144,22 @@ class OrderViewSet(viewsets.ModelViewSet):
     ]
     ordering_fields = ["created_at", "order_number", "overall_status"]
     ordering = ["-created_at"]
+
+    def perform_content_negotiation(self, request, force=False):
+        """Skip ``Accept`` negotiation for endpoints that stream raw image bytes.
+
+        ``image_original`` / ``image_generated`` / ``original_image`` /
+        ``generated_image`` answer with a Django ``FileResponse`` and
+        ``preview_image`` with an ``HttpResponse``, so no DRF renderer ever
+        touches their body. Negotiating anyway made DRF reject
+        ``Accept: image/*`` with 406 *before* authentication ran. JSON is
+        returned as the accepted renderer so error responses (401/403/404)
+        still render as JSON, and every non-image action keeps the global
+        renderer behaviour untouched.
+        """
+        if self.action in BINARY_IMAGE_ACTIONS:
+            return JSONRenderer(), "application/json"
+        return super().perform_content_negotiation(request, force)
 
     def get_queryset(self):
         # During OpenAPI schema generation there is no real user.

@@ -1,6 +1,7 @@
 """Serializers for orders, assignments, and assignment history."""
 import re
 
+from django.conf import settings
 from rest_framework import serializers
 from rest_framework.reverse import reverse
 
@@ -31,6 +32,27 @@ _ORDER_NUMBER_MAX_LEN = 64
 #: Upper bound on images in one combined-order create request. Each image is
 #: decoded synchronously, so the batch stays bounded.
 MAX_COMBINED_IMAGES = 20
+
+
+def _api_url(url_name: str, args: list, request) -> str:
+    """Absolute URL for one API route.
+
+    ``POMS_PUBLIC_BASE_URL`` is authoritative when configured: links then point
+    at the public origin regardless of the incoming ``Host`` header, which is
+    what a phone (or any client behind a proxy/tunnel) needs. When it is unset,
+    the previous behaviour is preserved exactly — an absolute URL built from the
+    request, or a path when no request context is available.
+
+    ``args`` are route arguments (order id, image id); the returned path always
+    starts with ``/api/v1/`` so a configured path prefix is preserved.
+    """
+    path = reverse(f"v1:{url_name}", args=args)
+    base = (getattr(settings, "POMS_PUBLIC_BASE_URL", "") or "").strip().rstrip("/")
+    if base:
+        return f"{base}{path}"
+    if request is not None:
+        return request.build_absolute_uri(path)
+    return path
 
 
 def _validate_order_number_format(value: str) -> str:
@@ -114,14 +136,15 @@ class OrderImageSerializer(serializers.ModelSerializer):
             "original_image",
             "generated_image",
             "created_at",
+            "updated_at",
         ]
         read_only_fields = fields
 
     def _url(self, obj, kind):
-        return reverse(
-            f"v1:order-image-{kind}",
-            args=[obj.order_id, obj.pk],
-            request=self.context.get("request"),
+        return _api_url(
+            f"order-image-{kind}",
+            [obj.order_id, obj.pk],
+            self.context.get("request"),
         )
 
     def get_original_image(self, obj) -> str | None:
@@ -160,8 +183,11 @@ class TaskSerializer(serializers.ModelSerializer):
         return obj.orders.count()
 
     def get_orders(self, obj) -> list:
-        from .serializers import OrderSerializer
-        return OrderSerializer(obj.orders, many=True, read_only=True).data
+        # Share the parent's context so nested order payloads carry the same
+        # absolute image URLs as top-level order endpoints.
+        return OrderSerializer(
+            obj.orders, many=True, read_only=True, context=self.context
+        ).data
 
     def get_total_images(self, obj) -> int:
         return sum(order.images.count() for order in obj.orders.all())
@@ -217,16 +243,14 @@ class OrderSerializer(serializers.ModelSerializer):
         return images[0] if images else None
 
     def _image_url(self, obj, url_name):
-        return reverse(
-            f"v1:order-{url_name}", args=[obj.pk], request=self.context.get("request")
-        )
+        return _api_url(f"order-{url_name}", [obj.pk], self.context.get("request"))
 
     def _image_ref_url(self, obj, image, kind) -> str:
         if image is not None and getattr(image, f"{kind}_image"):
-            return reverse(
-                f"v1:order-image-{kind}",
-                args=[obj.pk, image.pk],
-                request=self.context.get("request"),
+            return _api_url(
+                f"order-image-{kind}",
+                [obj.pk, image.pk],
+                self.context.get("request"),
             )
         # Historical row without an OrderImage row: use the legacy endpoint.
         if getattr(obj, f"{kind}_image"):
