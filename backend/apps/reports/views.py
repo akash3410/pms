@@ -4,10 +4,11 @@ Reporting aggregates are derived from data (department memberships and role
 assignments) rather than from a fixed role constant, so new roles and
 departments appear automatically.
 """
+import uuid
 from collections import defaultdict
 from datetime import date
 
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.utils import timezone
 from drf_spectacular.utils import OpenApiParameter, OpenApiTypes, extend_schema
 from rest_framework.exceptions import ValidationError
@@ -93,6 +94,17 @@ def _date_window(request):
             {"detail": "end_date must be on or after start_date."}
         )
     return start, end
+
+
+def _employee_filter(request):
+    """Optional ``employee_id`` narrowing a report to a single employee."""
+    raw = request.query_params.get("employee_id")
+    if not raw:
+        return None
+    try:
+        return uuid.UUID(raw)
+    except (AttributeError, TypeError, ValueError):
+        raise ValidationError({"detail": "employee_id must be a UUID."})
 
 
 def _orders_in_window(window):
@@ -312,16 +324,56 @@ class ProductionReportView(ReportBaseView):
 
 
 class TargetsReportView(ReportBaseView):
-    """Target achievement across all configured targets."""
+    """Target achievement, optionally narrowed to one employee and a window.
 
-    @extend_schema(responses={200: OpenApiTypes.OBJECT})
-    def get(self, request):
-        targets = _apply_limit(
-            EmployeeTarget.objects.select_related("employee").annotate(
-                achieved=Count("credits")
+    ``employee_id`` limits the list to that employee's targets. The optional
+    ``start_date``/``end_date`` window keeps the targets whose inclusive period
+    overlaps it, so a single-day window lists the targets running that day.
+
+    ``achieved`` and ``achievement_percent`` stay whole-period figures — they
+    describe progress against the configured target. ``achieved_in_window``
+    counts only the credits earned inside the window (identical to ``achieved``
+    when no window is supplied), which is what the dashboard date filter shows.
+    """
+
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "employee_id",
+                OpenApiTypes.UUID,
+                OpenApiParameter.QUERY,
+                required=False,
+                description="Only the targets of this employee.",
             ),
-            request,
-        )
+            *DATE_RANGE_PARAMETERS,
+        ],
+        responses={200: OpenApiTypes.OBJECT},
+    )
+    def get(self, request):
+        window = _date_window(request)
+        employee_id = _employee_filter(request)
+
+        targets = EmployeeTarget.objects.select_related("employee")
+        if employee_id:
+            targets = targets.filter(employee_id=employee_id)
+
+        annotations = {"achieved": Count("credits")}
+        if window:
+            start, end = window
+            # A target is relevant when its period overlaps the window.
+            if start:
+                targets = targets.filter(end_date__gte=start)
+            if end:
+                targets = targets.filter(start_date__lte=end)
+
+            credit_filter = Q()
+            if start:
+                credit_filter &= Q(credits__credit_date__gte=start)
+            if end:
+                credit_filter &= Q(credits__credit_date__lte=end)
+            annotations["achieved_in_window"] = Count("credits", filter=credit_filter)
+
+        targets = _apply_limit(targets.annotate(**annotations), request)
         data = [
             {
                 "target_id": str(t.id),
@@ -336,6 +388,9 @@ class TargetsReportView(ReportBaseView):
                 "end_date": t.end_date,
                 "target_count": t.target_count,
                 "achieved": t.achieved,
+                "achieved_in_window": (
+                    t.achieved_in_window if window else t.achieved
+                ),
                 "achievement_percent": (
                     round(min(t.achieved, t.target_count) / t.target_count * 100, 2)
                     if t.target_count
