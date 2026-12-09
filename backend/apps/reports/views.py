@@ -4,9 +4,12 @@ Reporting aggregates are derived from data (department memberships and role
 assignments) rather than from a fixed role constant, so new roles and
 departments appear automatically.
 """
+from datetime import date
+
 from django.db.models import Count
 from django.utils import timezone
-from drf_spectacular.utils import OpenApiTypes, extend_schema
+from drf_spectacular.utils import OpenApiParameter, OpenApiTypes, extend_schema
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -24,6 +27,25 @@ from common.enums import OverallStatus, ProductionStatus
 DEFAULT_REPORT_LIMIT = 100
 MAX_REPORT_LIMIT = 500
 
+# Optional inclusive window on the order's creation date. Both bounds are
+# optional so the existing snapshot behaviour remains the default.
+DATE_RANGE_PARAMETERS = [
+    OpenApiParameter(
+        "start_date",
+        OpenApiTypes.DATE,
+        OpenApiParameter.QUERY,
+        required=False,
+        description="Inclusive start (YYYY-MM-DD) of the order-creation window.",
+    ),
+    OpenApiParameter(
+        "end_date",
+        OpenApiTypes.DATE,
+        OpenApiParameter.QUERY,
+        required=False,
+        description="Inclusive end (YYYY-MM-DD) of the order-creation window.",
+    ),
+]
+
 
 def _apply_limit(queryset, request):
     try:
@@ -37,6 +59,52 @@ def _apply_limit(queryset, request):
     limit = max(1, min(limit, MAX_REPORT_LIMIT))
     offset = max(0, offset)
     return queryset[offset : offset + limit]
+
+
+def _parse_iso_date(value):
+    try:
+        return date.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _date_window(request):
+    """Optional inclusive ``(start, end)`` window from the query string.
+
+    Returns ``None`` when neither bound is supplied (the full snapshot, which
+    is the behaviour of every report before this filter existed). A malformed
+    or inverted window is a client error, never silently ignored, so a wrong
+    range can never be mistaken for real figures.
+    """
+    raw_start = request.query_params.get("start_date")
+    raw_end = request.query_params.get("end_date")
+    if not raw_start and not raw_end:
+        return None
+
+    start = _parse_iso_date(raw_start) if raw_start else None
+    end = _parse_iso_date(raw_end) if raw_end else None
+    if (raw_start and start is None) or (raw_end and end is None):
+        raise ValidationError(
+            {"detail": "start_date and end_date must be ISO dates (YYYY-MM-DD)."}
+        )
+    if start and end and end < start:
+        raise ValidationError(
+            {"detail": "end_date must be on or after start_date."}
+        )
+    return start, end
+
+
+def _orders_in_window(window):
+    """Orders created inside the inclusive window (all orders when omitted)."""
+    queryset = Order.objects.all()
+    if window is None:
+        return queryset
+    start, end = window
+    if start:
+        queryset = queryset.filter(created_at__date__gte=start)
+    if end:
+        queryset = queryset.filter(created_at__date__lte=end)
+    return queryset
 
 
 def _production_employee_ids():
@@ -71,13 +139,22 @@ class ReportBaseView(APIView):
 
 
 class DashboardView(ReportBaseView):
-    """High-level dashboard statistics."""
+    """High-level dashboard statistics.
 
-    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    ``start_date``/``end_date`` scope every order-derived figure to orders
+    created inside that inclusive window. ``orders_completed_today`` keeps its
+    literal meaning and is always measured against the current day.
+    """
+
+    @extend_schema(
+        parameters=DATE_RANGE_PARAMETERS,
+        responses={200: OpenApiTypes.OBJECT},
+    )
     def get(self, request):
+        orders = _orders_in_window(_date_window(request))
         by_status = {
             row["overall_status"]: row["count"]
-            for row in Order.objects.values("overall_status").annotate(count=Count("id"))
+            for row in orders.values("overall_status").annotate(count=Count("id"))
         }
         today = timezone.localdate()
         orders_completed_today = (
@@ -101,7 +178,7 @@ class DashboardView(ReportBaseView):
         }
         return Response(
             {
-                "orders_total": Order.objects.count(),
+                "orders_total": orders.count(),
                 "orders_by_status": by_status,
                 "orders_completed_today": orders_completed_today,
                 "active_employees": _production_employees()
@@ -114,7 +191,7 @@ class DashboardView(ReportBaseView):
                 "targets_total": EmployeeTarget.objects.count(),
                 "completion_credits_total": CompletionCredit.objects.count(),
                 "recent_orders": OrderSerializer(
-                    Order.objects.select_related(
+                    orders.select_related(
                         "cutting_man", "operator", "created_by"
                     )[:5],
                     many=True,
@@ -159,23 +236,31 @@ class EmployeePerformanceView(ReportBaseView):
 
 
 class ProductionReportView(ReportBaseView):
-    """Production status distribution and throughput."""
+    """Production status distribution and throughput.
 
-    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    Shipping the same optional ``start_date``/``end_date`` window so the
+    production figures always describe the same order set as the dashboard.
+    """
+
+    @extend_schema(
+        parameters=DATE_RANGE_PARAMETERS,
+        responses={200: OpenApiTypes.OBJECT},
+    )
     def get(self, request):
+        orders = _orders_in_window(_date_window(request))
         cutting_breakdown = {
             row["cutting_status"]: row["count"]
-            for row in Order.objects.values("cutting_status").annotate(count=Count("id"))
+            for row in orders.values("cutting_status").annotate(count=Count("id"))
         }
         operator_breakdown = {
             row["operator_status"]: row["count"]
-            for row in Order.objects.values("operator_status").annotate(count=Count("id"))
+            for row in orders.values("operator_status").annotate(count=Count("id"))
         }
-        total = Order.objects.count() or 1
-        completed = Order.objects.filter(overall_status="COMPLETED").count()
+        total = orders.count() or 1
+        completed = orders.filter(overall_status="COMPLETED").count()
         return Response(
             {
-                "total_orders": Order.objects.count(),
+                "total_orders": orders.count(),
                 "cutting": cutting_breakdown,
                 "operator": operator_breakdown,
                 "completed_orders": completed,
