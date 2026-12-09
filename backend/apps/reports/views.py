@@ -4,6 +4,7 @@ Reporting aggregates are derived from data (department memberships and role
 assignments) rather than from a fixed role constant, so new roles and
 departments appear automatically.
 """
+from collections import defaultdict
 from datetime import date
 
 from django.db.models import Count
@@ -107,6 +108,27 @@ def _orders_in_window(window):
     return queryset
 
 
+def _employee_order_counts(orders):
+    """Assigned/completed counts per assignee for an order queryset.
+
+    Each order counts once per assignee, even when one person holds both the
+    cutting and the operator slot. ``pending`` is derived as everything that is
+    not completed, so ``assigned == completed + pending`` always holds.
+    """
+    assigned: dict = defaultdict(int)
+    completed: dict = defaultdict(int)
+    for cutting_id, operator_id, status in orders.values_list(
+        "cutting_man_id", "operator_id", "overall_status"
+    ):
+        for user_id in {cutting_id, operator_id}:
+            if user_id is None:
+                continue
+            assigned[user_id] += 1
+            if status == OverallStatus.COMPLETED:
+                completed[user_id] += 1
+    return assigned, completed
+
+
 def _production_employee_ids():
     """Users with a live membership in an active production department."""
     return DepartmentMembership.objects.filter(
@@ -202,10 +224,24 @@ class DashboardView(ReportBaseView):
 
 
 class EmployeePerformanceView(ReportBaseView):
-    """Per-employee assignment load and completion credits."""
+    """Per-employee order load.
 
-    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    ``assigned_orders``/``completed_orders``/``pending_orders`` are scoped to
+    the optional ``start_date``/``end_date`` window (orders created inside it,
+    currently assigned to the employee), which is what the dashboard's date
+    filter controls. The counters that predate the filter — ``cutting_assigned``,
+    ``operator_assigned``, ``completion_credits`` — stay all-time totals so the
+    existing contract keeps its meaning.
+    """
+
+    @extend_schema(
+        parameters=DATE_RANGE_PARAMETERS,
+        responses={200: OpenApiTypes.OBJECT},
+    )
     def get(self, request):
+        assigned, completed = _employee_order_counts(
+            _orders_in_window(_date_window(request))
+        )
         employees = _apply_limit(
             _production_employees()
             .annotate(
@@ -216,22 +252,28 @@ class EmployeePerformanceView(ReportBaseView):
             .order_by("full_name"),
             request,
         )
-        data = [
-            {
-                "employee": {
-                    "id": str(emp.id),
-                    "full_name": emp.full_name,
-                    "employee_code": emp.employee_code,
-                    "role": legacy_role_code(emp),
-                    "roles": sorted(active_role_codes(emp)),
-                    "is_active": emp.is_active,
-                },
-                "cutting_assigned": emp.cutting_assigned,
-                "operator_assigned": emp.operator_assigned,
-                "completion_credits": emp.credits,
-            }
-            for emp in employees
-        ]
+        data = []
+        for emp in employees:
+            assigned_count = assigned.get(emp.pk, 0)
+            completed_count = completed.get(emp.pk, 0)
+            data.append(
+                {
+                    "employee": {
+                        "id": str(emp.id),
+                        "full_name": emp.full_name,
+                        "employee_code": emp.employee_code,
+                        "role": legacy_role_code(emp),
+                        "roles": sorted(active_role_codes(emp)),
+                        "is_active": emp.is_active,
+                    },
+                    "cutting_assigned": emp.cutting_assigned,
+                    "operator_assigned": emp.operator_assigned,
+                    "completion_credits": emp.credits,
+                    "assigned_orders": assigned_count,
+                    "completed_orders": completed_count,
+                    "pending_orders": assigned_count - completed_count,
+                }
+            )
         return Response(data)
 
 

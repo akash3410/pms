@@ -17,7 +17,8 @@ def auth_client(user):
 
 
 def make_order(admin_user, cutting_user, operator_user, sample_image, *,
-               number, created_at, cutting_status="PENDING"):
+               number, created_at, cutting_status="PENDING",
+               operator_status="PENDING"):
     order = Order.objects.create(
         order_number=number,
         original_image=sample_image,
@@ -25,6 +26,7 @@ def make_order(admin_user, cutting_user, operator_user, sample_image, *,
         operator=operator_user,
         created_by=admin_user,
         cutting_status=cutting_status,
+        operator_status=operator_status,
     )
     Order.objects.filter(pk=order.pk).update(created_at=timezone.make_aware(created_at))
     return order
@@ -122,3 +124,85 @@ class TestProductionDateWindow:
         assert resp.data["total_orders"] == 0
         assert resp.data["cutting"] == {}
         assert resp.data["completion_rate_percent"] == 0.0
+
+
+class TestEmployeeDateWindow:
+    """Per-employee figures are scoped by the same order-creation window."""
+
+    @pytest.fixture
+    def employee_orders(self, db, admin_user, cutting_user, operator_user, sample_image):
+        # Both assignees; completed in both departments on 5 Dec 2026.
+        make_order(
+            admin_user, cutting_user, operator_user, sample_image,
+            number="EMP-1", created_at=datetime(2026, 12, 5, 9),
+            cutting_status="COMPLETED", operator_status="COMPLETED",
+        )
+        # Both assignees; still pending on 8 Dec 2026.
+        make_order(
+            admin_user, cutting_user, operator_user, sample_image,
+            number="EMP-2", created_at=datetime(2026, 12, 8, 9),
+        )
+        # Outside the window, cutting only.
+        make_order(
+            admin_user, cutting_user, None, sample_image,
+            number="EMP-3", created_at=datetime(2026, 1, 10, 9),
+        )
+
+    def _rows_by_name(self, user, params=None):
+        resp = auth_client(user).get("/api/v1/reports/employees/", params or {})
+        assert resp.status_code == 200, resp.data
+        return {row["employee"]["full_name"]: row for row in resp.data}
+
+    def test_window_scopes_assigned_completed_and_pending(
+        self, admin_user, employee_orders
+    ):
+        rows = self._rows_by_name(
+            admin_user, {"start_date": "2026-12-01", "end_date": "2026-12-10"}
+        )
+
+        cutter = rows["Cutter One"]
+        assert (
+            cutter["assigned_orders"],
+            cutter["completed_orders"],
+            cutter["pending_orders"],
+        ) == (2, 1, 1)
+
+        operator = rows["Operator One"]
+        assert (
+            operator["assigned_orders"],
+            operator["completed_orders"],
+            operator["pending_orders"],
+        ) == (2, 1, 1)
+
+    def test_all_time_counters_are_unchanged_by_the_window(
+        self, admin_user, employee_orders
+    ):
+        rows = self._rows_by_name(
+            admin_user, {"start_date": "2026-12-01", "end_date": "2026-12-10"}
+        )
+
+        assert rows["Cutter One"]["cutting_assigned"] == 3
+        assert rows["Operator One"]["operator_assigned"] == 2
+
+    def test_without_a_window_every_order_counts(self, admin_user, employee_orders):
+        rows = self._rows_by_name(admin_user)
+
+        assert rows["Cutter One"]["assigned_orders"] == 3
+        assert rows["Cutter One"]["completed_orders"] == 1
+        assert rows["Operator One"]["assigned_orders"] == 2
+
+    def test_employee_with_no_orders_in_the_window_reports_zero(
+        self, admin_user, employee_orders
+    ):
+        rows = self._rows_by_name(
+            admin_user, {"start_date": "2026-11-01", "end_date": "2026-11-02"}
+        )
+
+        cutter = rows["Cutter One"]
+        assert (
+            cutter["assigned_orders"],
+            cutter["completed_orders"],
+            cutter["pending_orders"],
+        ) == (0, 0, 0)
+        # The all-time counter still reflects the employee's real load.
+        assert cutter["cutting_assigned"] == 3
