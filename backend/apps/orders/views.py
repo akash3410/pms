@@ -1,12 +1,16 @@
 """ViewSets for orders and assignments."""
 import mimetypes
 import os
+import uuid
+from datetime import date
 
+from django.db.models import Q
 from django.http import FileResponse, Http404, HttpResponse
 from django.utils.text import get_valid_filename
 from drf_spectacular.utils import OpenApiParameter, OpenApiTypes, extend_schema
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.renderers import JSONRenderer
@@ -27,7 +31,7 @@ from apps.production.services import (
 )
 from apps.rbac.access import get_access
 from apps.rbac.permissions import RBACPermission
-from common.enums import Department
+from common.enums import Department, OverallStatus
 from common.exceptions import BusinessRuleError
 
 from .models import Order, OrderImage, Task
@@ -72,6 +76,73 @@ SELECTION_PREVIEW_LIMIT = 200
 
 #: Most failures echoed back by a bulk action. The counts are never truncated.
 BULK_FAILURES_PREVIEW_LIMIT = 25
+
+#: Buckets the employee drill-down may request on the orders list. ``assigned``
+#: is every order currently assigned to the employee; ``pending`` is assigned but
+#: not yet overall-completed, matching the employee card's pending figure.
+STATUS_BUCKETS = frozenset({"assigned", "completed", "pending"})
+
+
+def _parse_iso_date(value):
+    try:
+        return date.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _apply_drilldown_filters(queryset, request):
+    """Optional employee, creation-window and bucket filters on the list.
+
+    The dashboard's employee card opens this list with ``employee_id`` and the
+    active date window, then lets the caller switch between the three buckets the
+    card shows. The filters narrow the already access-scoped queryset, so they
+    can never reveal an order the caller is not allowed to see. A malformed
+    value is a client error rather than being silently ignored.
+    """
+    raw_employee = request.query_params.get("employee_id")
+    if raw_employee:
+        try:
+            employee_id = uuid.UUID(raw_employee)
+        except (AttributeError, TypeError, ValueError):
+            raise ValidationError({"detail": "employee_id must be a UUID."})
+        queryset = queryset.filter(
+            Q(cutting_man_id=employee_id) | Q(operator_id=employee_id)
+        )
+
+    bucket = request.query_params.get("status_bucket")
+    if bucket:
+        if bucket not in STATUS_BUCKETS:
+            raise ValidationError(
+                {
+                    "detail": "status_bucket must be one of "
+                    "assigned, completed, pending."
+                }
+            )
+        if bucket == "completed":
+            queryset = queryset.filter(overall_status=OverallStatus.COMPLETED)
+        elif bucket == "pending":
+            queryset = queryset.exclude(overall_status=OverallStatus.COMPLETED)
+
+    raw_start = request.query_params.get("start_date")
+    raw_end = request.query_params.get("end_date")
+    if not raw_start and not raw_end:
+        return queryset
+    start = _parse_iso_date(raw_start) if raw_start else None
+    end = _parse_iso_date(raw_end) if raw_end else None
+    if (raw_start and start is None) or (raw_end and end is None):
+        raise ValidationError(
+            {"detail": "start_date and end_date must be ISO dates (YYYY-MM-DD)."}
+        )
+    if start and end and end < start:
+        raise ValidationError(
+            {"detail": "end_date must be on or after start_date."}
+        )
+    if start:
+        queryset = queryset.filter(created_at__date__gte=start)
+    if end:
+        queryset = queryset.filter(created_at__date__lte=end)
+    return queryset
+
 
 #: Actions whose body is produced by Django (``FileResponse`` / ``HttpResponse``)
 #: rather than by a DRF renderer. The request ``Accept`` header does not describe
@@ -165,7 +236,10 @@ class OrderViewSet(viewsets.ModelViewSet):
         # During OpenAPI schema generation there is no real user.
         if getattr(self, "swagger_fake_view", False):
             return Order.objects.none()
-        return orders_for_user(self.request.user)
+        queryset = orders_for_user(self.request.user)
+        if self.action == "list":
+            queryset = _apply_drilldown_filters(queryset, self.request)
+        return queryset
 
     def destroy(self, request, *args, **kwargs):
         """Orders are never deleted; only individual images can be removed.

@@ -1,10 +1,12 @@
 """API + service tests for orders, assignments, and image generation (Phase 4)."""
 import io
 import uuid
+from datetime import timedelta
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, transaction
+from django.utils import timezone
 from PIL import Image
 from rest_framework.test import APIClient
 
@@ -13,7 +15,7 @@ from apps.orders.images import generate_order_card_image
 from apps.orders.models import AssignmentHistory, Order
 from apps.orders.serializers import MAX_SELECTION_IDS
 from apps.production.models import ProductionStatusHistory
-from common.enums import Department, OverallStatus
+from common.enums import Department, OverallStatus, ProductionStatus
 from conftest import grant_role
 
 pytestmark = pytest.mark.django_db
@@ -143,6 +145,148 @@ class TestOrderVisibility:
         ), "CUTTING_MAN")
         resp2 = auth_client(other).get(f"/api/v1/orders/{order_id}/")
         assert resp2.status_code == 404
+
+
+class TestOrderListFilters:
+    """Optional filters the employee card uses when it opens this list.
+
+    The card shows assigned/completed/pending for the picked employee and the
+    dashboard's date window, so the drill-down asks the same question of the
+    orders endpoint and must get the same orders back.
+    """
+
+    URL = "/api/v1/orders/"
+
+    @staticmethod
+    def _order(admin_user, cutting_user, operator_user, number, **overrides):
+        return Order.objects.create(
+            order_number=number,
+            original_image=_multipart_image(),
+            cutting_man=cutting_user,
+            operator=operator_user,
+            created_by=admin_user,
+            **overrides,
+        )
+
+    @staticmethod
+    def _completed(order):
+        """Mark both departments completed (the DB constraint requires both)."""
+        Order.objects.filter(pk=order.pk).update(
+            cutting_status=ProductionStatus.COMPLETED,
+            operator_status=ProductionStatus.COMPLETED,
+            overall_status=OverallStatus.COMPLETED,
+        )
+        return order
+
+    def test_employee_filter_matches_either_slot(
+        self, admin_user, cutting_user, operator_user
+    ):
+        other_cutter = grant_role(
+            User.objects.create_user(
+                username="cutter2", password="x", employee_code="CUT-002",
+                full_name="Cutter Two",
+            ),
+            "CUTTING_MAN",
+        )
+        first = self._order(admin_user, cutting_user, operator_user, "ORD-F1")
+        second = self._order(admin_user, other_cutter, operator_user, "ORD-F2")
+        client = auth_client(admin_user)
+
+        as_operator = client.get(self.URL, {"employee_id": str(operator_user.pk)})
+        assert as_operator.status_code == 200, as_operator.data
+        assert {row["order_number"] for row in as_operator.data["results"]} == {
+            "ORD-F1",
+            "ORD-F2",
+        }
+
+        as_cutter = client.get(self.URL, {"employee_id": str(other_cutter.pk)})
+        assert [row["id"] for row in as_cutter.data["results"]] == [str(second.id)]
+
+        nobody = client.get(self.URL, {"employee_id": str(uuid.uuid4())})
+        assert nobody.data["count"] == 0
+        assert first.id  # both orders exist; the filter is what narrowed the list
+
+    def test_status_buckets_split_the_assigned_orders(
+        self, admin_user, cutting_user, operator_user
+    ):
+        completed = self._completed(
+            self._order(admin_user, cutting_user, operator_user, "ORD-B1")
+        )
+        pending = self._order(admin_user, cutting_user, operator_user, "ORD-B2")
+        client = auth_client(admin_user)
+        filters = {"employee_id": str(cutting_user.pk)}
+
+        assigned = client.get(self.URL, {**filters, "status_bucket": "assigned"})
+        completed_rows = client.get(
+            self.URL, {**filters, "status_bucket": "completed"}
+        )
+        pending_rows = client.get(self.URL, {**filters, "status_bucket": "pending"})
+
+        assert assigned.data["count"] == 2
+        assert [row["id"] for row in completed_rows.data["results"]] == [
+            str(completed.id)
+        ]
+        assert [row["id"] for row in pending_rows.data["results"]] == [
+            str(pending.id)
+        ]
+
+    def test_date_window_keeps_orders_created_inside_it(
+        self, admin_user, cutting_user, operator_user
+    ):
+        old = self._order(admin_user, cutting_user, operator_user, "ORD-D1")
+        recent = self._order(admin_user, cutting_user, operator_user, "ORD-D2")
+        Order.objects.filter(pk=old.pk).update(
+            created_at=timezone.now() - timedelta(days=10)
+        )
+        start = (timezone.localdate() - timedelta(days=2)).isoformat()
+
+        resp = auth_client(admin_user).get(
+            self.URL,
+            {
+                "employee_id": str(cutting_user.pk),
+                "start_date": start,
+            },
+        )
+
+        assert resp.status_code == 200, resp.data
+        assert [row["id"] for row in resp.data["results"]] == [str(recent.id)]
+
+    def test_malformed_filters_are_rejected(
+        self, admin_user, cutting_user, operator_user
+    ):
+        self._order(admin_user, cutting_user, operator_user, "ORD-E1")
+        client = auth_client(admin_user)
+
+        assert client.get(self.URL, {"employee_id": "nope"}).status_code == 400
+        assert client.get(self.URL, {"status_bucket": "weird"}).status_code == 400
+        assert client.get(self.URL, {"start_date": "nope"}).status_code == 400
+        assert (
+            client.get(
+                self.URL, {"start_date": "2026-12-10", "end_date": "2026-12-01"}
+            ).status_code
+            == 400
+        )
+
+    def test_filters_cannot_widen_visibility(
+        self, admin_user, cutting_user, operator_user
+    ):
+        other_cutter = grant_role(
+            User.objects.create_user(
+                username="cutter3", password="x", employee_code="CUT-003",
+                full_name="Cutter Three",
+            ),
+            "CUTTING_MAN",
+        )
+        self._order(admin_user, other_cutter, operator_user, "ORD-V1")
+        client = auth_client(cutting_user)
+
+        # cutting_user is not assigned to that order, so asking for the
+        # operator's orders must not surface it through the employee filter.
+        assert client.get(self.URL).data["count"] == 0
+        resp = client.get(self.URL, {"employee_id": str(operator_user.pk)})
+
+        assert resp.status_code == 200, resp.data
+        assert resp.data["count"] == 0
 
 
 class TestAssignment:
