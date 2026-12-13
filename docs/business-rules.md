@@ -243,6 +243,10 @@ date or order creation date. All dates use `Asia/Dhaka` via
 the same employee + department + target period, even after reopen/re-complete.
 Enforced by `CompletionCredit UNIQUE(employee, order, target)`.
 
+**Attribution integrity:** a credit's employee, department and credit date must
+match the target period it points to. The credit service refuses a mismatch and
+`CompletionCredit.clean()` enforces the same rule for admin/ORM writes.
+
 **Reassignment:** prior credits remain with the original employee. A genuine
 completion after reassignment credits the **current assignee**; a reassignment
 does not award past completions to the new employee or create credits
@@ -253,11 +257,15 @@ retroactively.
 requires a reason, records actor/timestamp/reason and excludes the row from
 achievement.
 
-**Target integrity:** legacy overlapping ranges for the same
-`(employee, period_type)` are rejected (row lock plus a PostgreSQL exclusion
-constraint with `btree_gist`), and generated periods are additionally unique per
-`(configuration, period_type, start_date)`. Only one non-deactivated
-configuration may exist per `(employee, department)`.
+**Target integrity:** overlapping ranges for the same
+`(employee, department, period_type)` are rejected (row lock plus a PostgreSQL
+exclusion constraint with `btree_gist`), and generated periods are additionally
+unique per `(configuration, period_type, start_date)`. Only one non-deactivated
+configuration may exist per `(employee, department)`, so an employee can hold
+targets in several departments but never two live configurations in the same
+department. Daily and weekly tracks are independent revisions of that
+configuration, and deactivated configurations plus superseded revisions are
+retained.
 
 **Generated periods are read-only:** changing a configuration is the only way
 to change future targets. Legacy manually created periods keep the old
@@ -323,7 +331,7 @@ or rewritten:
 | # | Ambiguity | Resolution |
 |---|-----------|------------|
 | 1 | Order number source | Admin-supplied, required, case-sensitive unique. |
-| 2 | Target scope | An employee may hold multiple targets; for the same `(employee, period_type)` date ranges must not overlap. |
+| 2 | Target scope | An employee may hold targets in different departments; for the same `(employee, department, period_type)` date ranges must not overlap and only one live configuration is allowed. |
 | 3 | Credit when no target exists in period | Completion still recorded in status history; no `CompletionCredit` (no target to attach). |
 | 4 | Note visibility | Admin: all notes. Employee: notes on currently-assigned orders only. |
 | 5 | Deactivation effect on assignments | Existing assignments/history kept; login & new assignment blocked. |

@@ -188,6 +188,43 @@ class TestActivation:
         with pytest.raises(BusinessRuleError):
             make_configuration(admin_user, cutting_user)
 
+    def test_same_employee_in_two_departments_gets_independent_periods(
+        self, admin_user, cutting_user
+    ):
+        DepartmentMembership.objects.create(
+            user=cutting_user,
+            department=Department.objects.get(code=DepartmentCode.OPERATOR),
+            is_primary=False,
+        )
+        cutting = anchor_to_today(make_configuration(admin_user, cutting_user))
+        operator = anchor_to_today(
+            make_configuration(
+                admin_user, cutting_user, department=DepartmentCode.OPERATOR
+            )
+        )
+
+        materialize_configuration(cutting)
+        materialize_configuration(operator)
+
+        today = timezone.localdate()
+        daily = EmployeeTarget.objects.filter(
+            employee=cutting_user, period_type=PeriodType.DAILY, start_date=today
+        )
+        if today.weekday() != get_weekly_off_day():
+            assert daily.count() == 2
+            assert {period.department for period in daily} == {
+                DepartmentCode.CUTTING,
+                DepartmentCode.OPERATOR,
+            }
+        weekly = EmployeeTarget.objects.filter(
+            employee=cutting_user, period_type=PeriodType.WEEKLY
+        )
+        assert weekly.count() == 2
+        assert {period.department for period in weekly} == {
+            DepartmentCode.CUTTING,
+            DepartmentCode.OPERATOR,
+        }
+
     def test_inactive_employee_cannot_be_configured(self, admin_user, cutting_user):
         cutting_user.is_active = False
         cutting_user.save(update_fields=["is_active"])
@@ -351,6 +388,24 @@ class TestConfigurationLifecycle:
         ).order_by("-effective_from").first()
         assert daily_revision.effective_from == today + timedelta(days=1)
         assert weekly_revision.effective_from == next_week_start(today)
+
+    def test_update_appends_revision_and_keeps_superseded_one(
+        self, admin_user, cutting_user
+    ):
+        configuration = anchor_to_today(make_configuration(admin_user, cutting_user))
+        today = timezone.localdate()
+        update_configuration(
+            actor=admin_user, configuration=configuration, daily_target=15
+        )
+        revisions = list(
+            TargetConfigurationRevision.objects.filter(
+                configuration=configuration, period_type=PeriodType.DAILY
+            ).order_by("effective_from")
+        )
+        assert [(r.effective_from, r.target_count) for r in revisions] == [
+            (today, 10),
+            (today + timedelta(days=1), 15),
+        ]
 
     def test_pause_stops_periods_and_resume_restarts_at_next_boundary(
         self, admin_user, cutting_user

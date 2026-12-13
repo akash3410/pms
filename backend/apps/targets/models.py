@@ -353,3 +353,24 @@ class CompletionCredit(TimeStampedUUIDModel):
 
     def __str__(self) -> str:
         return f"Credit {self.employee_id}/{self.order_id} on {self.credit_date}"
+
+    def clean(self) -> None:
+        """A credit must describe exactly the period it is attached to."""
+        super().clean()
+        if not self.target_id:
+            return
+        target = self.target
+        if self.employee_id and target.employee_id != self.employee_id:
+            raise ValidationError(
+                {"employee": "The credit employee must own the target period."}
+            )
+        if self.department and target.department != self.department:
+            raise ValidationError(
+                {"department": "The credit department must match the target period."}
+            )
+        if self.credit_date and not (
+            target.start_date <= self.credit_date <= target.end_date
+        ):
+            raise ValidationError(
+                {"credit_date": "The credit date must fall inside the target period."}
+            )

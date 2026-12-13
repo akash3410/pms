@@ -290,11 +290,14 @@ Notes on actual behaviour:
 - **Order creation** is `multipart/form-data` (`order_number`, `original_image`,
   `cutting_man`, `operator`). The `generated_image` is produced server-side.
 - **Overall order status** is always derived; it is read-only in every response.
-- **Targets** reject overlapping ranges for the same `(employee, period_type)`
-  and enforce that `department` matches the employee's role. Overlap detection
-  is serialised per employee (row lock) **and** backed by a PostgreSQL exclusion
-  constraint (`btree_gist` + `daterange`), so concurrent creates cannot produce
-  overlapping ranges even if the service check is bypassed. Once a target has
+- **Targets** reject overlapping ranges for the same
+  `(employee, department, period_type)` and enforce that `department` matches
+  the employee's role. An employee may hold one live configuration per
+  department, so periods in different departments (or daily vs weekly periods)
+  may legitimately overlap. Overlap detection is serialised per employee (row
+  lock) **and** backed by a PostgreSQL exclusion constraint (`btree_gist` +
+  `daterange`), so concurrent creates cannot produce overlapping ranges even if
+  the service check is bypassed. Once a target has
   earned completion credits, its credit-attribution fields (`employee`,
   `department`, `period_type`, `start_date`, `end_date`) become immutable —
   attempts to change them return `400`; only `target_count` stays editable.

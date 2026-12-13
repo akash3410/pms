@@ -67,9 +67,26 @@ Period creation is **lazy, deterministic and idempotent**:
 - Materialisation stops at the local today; future periods are never created.
 - `daily_materialized_through` / `weekly_materialized_through` high-water marks
   avoid rescanning history.
-- `UNIQUE(configuration, period_type, start_date)` plus the existing PostgreSQL
-  exclusion constraint prevent duplicate or overlapping periods.
+- `UNIQUE(configuration, period_type, start_date)` prevents duplicate periods.
+- A PostgreSQL exclusion constraint rejects overlapping periods for the same
+  `(employee, department, period_type)`. An employee may hold configurations in
+  different departments, and daily/weekly periods are independent, so only that
+  scope is treated as ambiguous.
 - Historical periods (`end_date < today`) are never rewritten.
+
+### Uniqueness policy
+
+- Only one live (`ACTIVE` or `PAUSED`) `TargetConfiguration` may exist per
+  `(employee, department)`, enforced by the service layer (under a row lock) and
+  by the database constraint `uniq_live_target_configuration`.
+- A configuration carries both tracks; daily and weekly values are independent
+  effective-dated revisions, so changing one never rewrites the other.
+- Deactivated configurations and every superseded revision remain stored and
+  readable. An update appends a revision for the next boundary instead of
+  overwriting history; no existing configuration is deleted or merged.
+- A completion credit is validated against the period it points to: employee,
+  department and credit date must match, in addition to
+  `UNIQUE(employee, order, target)` deduplication.
 
 ## 5. Holidays and the weekly off-day
 

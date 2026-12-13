@@ -163,6 +163,7 @@ class EmployeeTargetWriteSerializer(serializers.Serializer):
             validate_target_department(employee, attrs["department"])
             validate_no_overlap(
                 employee,
+                attrs["department"],
                 attrs["period_type"],
                 attrs["start_date"],
                 attrs["end_date"],

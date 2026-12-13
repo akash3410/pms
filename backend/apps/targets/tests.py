@@ -57,6 +57,20 @@ class TestEmployeeTarget:
         target.full_clean()
         assert target.end_date - target.start_date == timedelta(days=6)
 
+    def test_overlapping_targets_in_different_departments_allowed(
+        self, cutting_user, admin_user
+    ):
+        day = date(2026, 11, 1)
+        _make_target(cutting_user, admin_user, start_date=day, end_date=day).save()
+        _make_target(
+            cutting_user,
+            admin_user,
+            department=Department.OPERATOR,
+            start_date=day,
+            end_date=day,
+        ).save()
+        assert EmployeeTarget.objects.filter(employee=cutting_user, start_date=day).count() == 2
+
 
 @pytest.mark.django_db
 class TestCompletionCredit:
@@ -90,3 +104,48 @@ class TestCompletionCredit:
                 department=Department.CUTTING,
                 credit_date=date(2026, 11, 1),
             )
+
+    def test_credit_must_match_target_employee(
+        self, cutting_user, operator_user, admin_user, order
+    ):
+        target = _make_target(cutting_user, admin_user)
+        target.save()
+        credit = CompletionCredit(
+            employee=operator_user,
+            order=order,
+            target=target,
+            department=Department.CUTTING,
+            credit_date=date(2026, 11, 1),
+        )
+        with pytest.raises(ValidationError):
+            credit.full_clean()
+
+    def test_credit_must_match_target_department(
+        self, cutting_user, admin_user, order
+    ):
+        target = _make_target(cutting_user, admin_user)
+        target.save()
+        credit = CompletionCredit(
+            employee=cutting_user,
+            order=order,
+            target=target,
+            department=Department.OPERATOR,
+            credit_date=date(2026, 11, 1),
+        )
+        with pytest.raises(ValidationError):
+            credit.full_clean()
+
+    def test_credit_date_must_be_inside_target_period(
+        self, cutting_user, admin_user, order
+    ):
+        target = _make_target(cutting_user, admin_user)
+        target.save()
+        credit = CompletionCredit(
+            employee=cutting_user,
+            order=order,
+            target=target,
+            department=Department.CUTTING,
+            credit_date=date(2026, 11, 2),
+        )
+        with pytest.raises(ValidationError):
+            credit.full_clean()

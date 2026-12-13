@@ -120,22 +120,34 @@ def validate_target_department(employee, department: str) -> None:
 
 
 @transaction.atomic
-def validate_no_overlap(employee, period_type: str, start: date, end: date, exclude_pk=None) -> None:
-    """Reject overlapping legacy targets for the same employee and period type.
+def validate_no_overlap(
+    employee,
+    department: str,
+    period_type: str,
+    start: date,
+    end: date,
+    exclude_pk=None,
+) -> None:
+    """Reject overlapping targets for one employee, department and period type.
 
-    Concurrent creates/edits for the same employee are serialised by taking a
-    row lock on the employee's ``User`` row before the existence check.
+    An employee may hold targets in more than one department, and daily/weekly
+    periods are independent, so overlap is only ambiguous inside the same
+    ``(employee, department, period_type)`` scope. Concurrent creates/edits for
+    the same employee are serialised by taking a row lock on the employee's
+    ``User`` row before the existence check.
     """
     User.objects.select_for_update().get(pk=employee.pk)
-    qs = EmployeeTarget.objects.filter(employee=employee, period_type=period_type)
+    qs = EmployeeTarget.objects.filter(
+        employee=employee, department=department, period_type=period_type
+    )
     if exclude_pk is not None:
         qs = qs.exclude(pk=exclude_pk)
     if qs.filter(start_date__lte=end, end_date__gte=start).exists():
         raise BusinessRuleError(
             {
                 "period": (
-                    "An overlapping target already exists for this employee and "
-                    "period type."
+                    "An overlapping target already exists for this employee, "
+                    "department and period type."
                 )
             }
         )
@@ -557,6 +569,7 @@ def _materialize_daily(configuration, through: date, off_weekday: int) -> int:
             and day not in existing_days
             and not EmployeeTarget.objects.filter(
                 employee_id=configuration.employee_id,
+                department=configuration.department,
                 period_type=PeriodType.DAILY,
                 start_date=day,
             ).exists()
@@ -651,11 +664,14 @@ def _upsert_weekly(
     if existing is None:
         if EmployeeTarget.objects.filter(
             employee_id=configuration.employee_id,
+            department=configuration.department,
             period_type=PeriodType.WEEKLY,
             start_date__lte=week_end,
             end_date__gte=week_start,
         ).exists():
-            # A legacy weekly target already covers this week; never overlap.
+            # A legacy weekly target already covers this week in this
+            # department; never overlap it. Periods in another department are
+            # independent and must still be materialised.
             return 0
         excluded = _eligible_exclusions(
             configuration, week_start, week_end, None, today
@@ -822,6 +838,24 @@ def record_completion_credits(
             start_date__lte=credit_date,
             end_date__gte=credit_date,
         )
+
+    targets = list(targets)
+    for target in targets:
+        # The ledger is only unambiguous when the period describes the same
+        # employee and department and contains the completion date.
+        if (
+            target.employee_id != employee.pk
+            or target.department != department
+            or not (target.start_date <= credit_date <= target.end_date)
+        ):
+            raise BusinessRuleError(
+                {
+                    "target": (
+                        "The target period does not belong to this employee, "
+                        "department and completion date."
+                    )
+                }
+            )
 
     created: list[CompletionCredit] = []
     for target in targets:
