@@ -1,5 +1,4 @@
-import { Plus, Target } from "lucide-react"
-import * as React from "react"
+import { CalendarDays, Plus, Settings2, Target } from "lucide-react"
 import { Link, useNavigate, useSearchParams } from "react-router-dom"
 
 import { Can } from "@/app/access"
@@ -22,7 +21,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { TargetFormDialog } from "@/features/targets/components/target-form-dialog"
 import { TargetProgress } from "@/features/targets/components/target-progress"
 import { useTargets } from "@/features/targets/hooks"
 import type { TargetListParams } from "@/features/targets/types"
@@ -36,7 +34,6 @@ import {
 export function TargetsListPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
-  const [createOpen, setCreateOpen] = React.useState(false)
 
   const page = Math.max(1, Number(searchParams.get("page") ?? "1"))
   const pageSize = [10, 20, 50].includes(Number(searchParams.get("page_size")))
@@ -72,12 +69,28 @@ export function TargetsListPage() {
         description="Per-employee production targets. Achievement counts come from completion credits awarded when a department completes an order."
         crumbs={[{ label: "Targets" }]}
         actions={
-          <Can permission="targets.manage_targets">
-            <Button onClick={() => setCreateOpen(true)}>
-              <Plus className="size-4" />
-              New target
+          <>
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/targets/holidays">
+                <CalendarDays className="size-4" />
+                Holidays
+              </Link>
             </Button>
-          </Can>
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/targets/configurations">
+                <Settings2 className="size-4" />
+                Configurations
+              </Link>
+            </Button>
+            <Can permission="targets.manage_targets">
+              <Button asChild>
+                <Link to="/targets/configurations">
+                  <Plus className="size-4" />
+                  New configuration
+                </Link>
+              </Button>
+            </Can>
+          </>
         }
       />
 
@@ -143,9 +156,11 @@ export function TargetsListPage() {
             }
             action={
               <Can permission="targets.manage_targets">
-                <Button size="sm" onClick={() => setCreateOpen(true)}>
-                  <Plus className="size-4" />
-                  New target
+                <Button size="sm" asChild>
+                  <Link to="/targets/configurations">
+                    <Plus className="size-4" />
+                    New configuration
+                  </Link>
                 </Button>
               </Can>
             }
@@ -181,6 +196,15 @@ export function TargetsListPage() {
                   </TableCell>
                   <TableCell className="text-sm">
                     {humanize(target.period_type)}
+                    {target.is_managed ? (
+                      <span className="block text-xs text-muted-foreground">
+                        Recurring
+                      </span>
+                    ) : (
+                      <span className="block text-xs text-muted-foreground">
+                        Manual
+                      </span>
+                    )}
                   </TableCell>
                   <TableCell className="text-sm text-muted-foreground">
                     {formatDate(target.start_date)} – {formatDate(target.end_date)}
@@ -220,9 +244,6 @@ export function TargetsListPage() {
         ) : null}
       </Card>
 
-      <Can permission="targets.manage_targets">
-        <TargetFormDialog open={createOpen} onOpenChange={setCreateOpen} />
-      </Can>
     </div>
   )
 }

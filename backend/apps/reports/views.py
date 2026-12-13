@@ -9,6 +9,7 @@ from collections import defaultdict
 from datetime import date
 
 from django.db.models import Count, Q
+from django.db.models.functions import TruncMonth
 from django.utils import timezone
 from drf_spectacular.utils import OpenApiParameter, OpenApiTypes, extend_schema
 from rest_framework.exceptions import ValidationError
@@ -21,9 +22,11 @@ from apps.accounts.permissions import IsActiveUser
 from apps.accounts.role_compat import active_role_codes, legacy_role_code
 from apps.orders.models import Order
 from apps.orders.serializers import OrderSerializer
+from apps.rbac.access import get_access
 from apps.rbac.models import DepartmentMembership, UserRole
 from apps.rbac.permissions import RBACPermission
 from apps.targets.models import CompletionCredit, EmployeeTarget
+from apps.targets.services import materialize_all
 from common.enums import OverallStatus, ProductionStatus
 
 DEFAULT_REPORT_LIMIT = 100
@@ -210,6 +213,11 @@ class DashboardView(ReportBaseView):
             .values("department__code")
             .annotate(count=Count("user_id", distinct=True))
         }
+        # Target KPIs obey the caller's target data scope, so a department-scoped
+        # report viewer never sees plant-wide target/credit totals.
+        target_scope = get_access(request).filter_queryset(
+            "targets.view_targets", EmployeeTarget.objects.all()
+        )
         return Response(
             {
                 "orders_total": orders.count(),
@@ -222,8 +230,10 @@ class DashboardView(ReportBaseView):
                 # Data-driven counts (key retained for API compatibility).
                 "employees_by_role": _role_counts(),
                 "employees_by_department": employees_by_department,
-                "targets_total": EmployeeTarget.objects.count(),
-                "completion_credits_total": CompletionCredit.objects.count(),
+                "targets_total": target_scope.count(),
+                "completion_credits_total": CompletionCredit.objects.filter(
+                    target__in=target_scope, is_reversed=False
+                ).count(),
                 "recent_orders": OrderSerializer(
                     orders.select_related(
                         "cutting_man", "operator", "created_by"
@@ -259,7 +269,11 @@ class EmployeePerformanceView(ReportBaseView):
             .annotate(
                 cutting_assigned=Count("cutting_orders", distinct=True),
                 operator_assigned=Count("operator_orders", distinct=True),
-                credits=Count("completion_credits", distinct=True),
+                credits=Count(
+                    "completion_credits",
+                    filter=Q(completion_credits__is_reversed=False),
+                    distinct=True,
+                ),
             )
             .order_by("full_name"),
             request,
@@ -353,11 +367,21 @@ class TargetsReportView(ReportBaseView):
         window = _date_window(request)
         employee_id = _employee_filter(request)
 
+        # Ensure due periods exist before reporting (idempotent, never future).
+        materialize_all()
+
         targets = EmployeeTarget.objects.select_related("employee")
+        # Enforce the caller's report data scope in SQL: a DEPARTMENT-scoped
+        # report role sees only its own departments, never every target.
+        targets = get_access(request).filter_queryset(
+            "reports.view_reports", targets
+        )
         if employee_id:
             targets = targets.filter(employee_id=employee_id)
 
-        annotations = {"achieved": Count("credits")}
+        annotations = {
+            "achieved": Count("credits", filter=Q(credits__is_reversed=False))
+        }
         if window:
             start, end = window
             # A target is relevant when its period overlaps the window.
@@ -366,7 +390,7 @@ class TargetsReportView(ReportBaseView):
             if end:
                 targets = targets.filter(start_date__lte=end)
 
-            credit_filter = Q()
+            credit_filter = Q(credits__is_reversed=False)
             if start:
                 credit_filter &= Q(credits__credit_date__gte=start)
             if end:
@@ -387,16 +411,123 @@ class TargetsReportView(ReportBaseView):
                 "start_date": t.start_date,
                 "end_date": t.end_date,
                 "target_count": t.target_count,
+                "base_target": t.base_target,
+                "adjusted_target": t.adjusted_target,
+                "working_days": t.working_days,
+                "excluded_dates": t.excluded_dates or [],
+                "is_adjusted": (
+                    t.base_target is not None
+                    and t.adjusted_target is not None
+                    and t.base_target != t.adjusted_target
+                ),
                 "achieved": t.achieved,
                 "achieved_in_window": (
                     t.achieved_in_window if window else t.achieved
                 ),
+                "remaining": max(0, t.target_count - t.achieved),
+                "overachievement": max(0, t.achieved - t.target_count),
                 "achievement_percent": (
                     round(min(t.achieved, t.target_count) / t.target_count * 100, 2)
                     if t.target_count
                     else 0.0
                 ),
+                "raw_achievement_percent": (
+                    round(t.achieved / t.target_count * 100, 2)
+                    if t.target_count
+                    else 0.0
+                ),
+                "configuration_id": str(t.configuration_id) if t.configuration_id else None,
             }
             for t in targets
         ]
         return Response(data)
+
+
+class TargetsMonthlyReportView(ReportBaseView):
+    """Report-only monthly performance from actual completion dates.
+
+    There is no monthly target configuration. A weekly period that spans two
+    months contributes each credit to the month of the credit's own local
+    ``credit_date``, so the split is always correct.
+    """
+
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "employee_id",
+                OpenApiTypes.UUID,
+                OpenApiParameter.QUERY,
+                required=False,
+                description="Only this employee's monthly credits.",
+            ),
+            OpenApiParameter(
+                "year",
+                OpenApiTypes.INT,
+                OpenApiParameter.QUERY,
+                required=False,
+                description="Calendar year (default: current local year).",
+            ),
+            OpenApiParameter(
+                "month",
+                OpenApiTypes.INT,
+                OpenApiParameter.QUERY,
+                required=False,
+                description="Month 1–12 (default: all months of the year).",
+            ),
+        ],
+        responses={200: OpenApiTypes.OBJECT},
+    )
+    def get(self, request):
+        today = timezone.localdate()
+        try:
+            year = int(request.query_params.get("year", today.year))
+        except (TypeError, ValueError):
+            raise ValidationError({"detail": "year must be an integer."}) from None
+        raw_month = request.query_params.get("month")
+        month = None
+        if raw_month:
+            try:
+                month = int(raw_month)
+            except (TypeError, ValueError):
+                raise ValidationError({"detail": "month must be 1–12."}) from None
+            if month not in range(1, 13):
+                raise ValidationError({"detail": "month must be 1–12."})
+
+        employee_id = _employee_filter(request)
+        credits = CompletionCredit.objects.filter(is_reversed=False)
+        credits = get_access(request).filter_queryset(
+            "reports.view_reports", credits
+        )
+        credits = credits.filter(credit_date__year=year)
+        if month is not None:
+            credits = credits.filter(credit_date__month=month)
+        if employee_id:
+            credits = credits.filter(employee_id=employee_id)
+
+        rows = (
+            credits.annotate(month=TruncMonth("credit_date"))
+            .values(
+                "month",
+                "employee_id",
+                "employee__full_name",
+                "employee__employee_code",
+                "department",
+            )
+            .annotate(achieved=Count("id"))
+            .order_by("month", "employee__full_name", "department")
+        )
+        return Response(
+            [
+                {
+                    "month": row["month"].isoformat()[:7],
+                    "employee": {
+                        "id": str(row["employee_id"]),
+                        "full_name": row["employee__full_name"],
+                        "employee_code": row["employee__employee_code"],
+                    },
+                    "department": row["department"],
+                    "achieved": row["achieved"],
+                }
+                for row in rows
+            ]
+        )

@@ -12,17 +12,31 @@ from apps.accounts.views import (
 )
 from apps.common.health import HealthCheckView
 from apps.orders.views import OrderViewSet, TaskViewSet
-from apps.targets.views import EmployeeTargetViewSet
+from apps.targets.views import (
+    CompletionCreditViewSet,
+    EmployeeTargetViewSet,
+    HolidayViewSet,
+    TargetConfigurationViewSet,
+    TargetSettingsView,
+)
 
 router = DefaultRouter()
 router.register("employees", EmployeeViewSet, basename="employee")
 router.register("orders", OrderViewSet, basename="order")
 router.register("tasks", TaskViewSet, basename="task")
 router.register("targets", EmployeeTargetViewSet, basename="target")
+router.register(
+    "target-configurations",
+    TargetConfigurationViewSet,
+    basename="target-configuration",
+)
+router.register("target-credits", CompletionCreditViewSet, basename="target-credit")
+router.register("holidays", HolidayViewSet, basename="holiday")
 router.register("invitations", InvitationViewSet, basename="invitation")
 
 api_v1_patterns = [
     path("auth/", include("apps.accounts.urls")),
+    path("targets/settings/", TargetSettingsView.as_view(), name="target-settings"),
     path("reports/", include("apps.reports.urls")),
     path("rbac/", include("apps.rbac.urls")),
     path("audit-logs/", include("apps.audit.urls")),

@@ -80,6 +80,14 @@ const TargetDetailsPage = lazyPage(
   () => import("@/features/targets/pages/target-details-page"),
   "TargetDetailsPage",
 )
+const TargetConfigurationsPage = lazyPage(
+  () => import("@/features/targets/pages/target-configurations-page"),
+  "TargetConfigurationsPage",
+)
+const HolidaysPage = lazyPage(
+  () => import("@/features/targets/pages/holidays-page"),
+  "HolidaysPage",
+)
 const ReportsPage = lazyPage(
   () => import("@/features/reports/pages/reports-page"),
   "ReportsPage",
@@ -251,6 +259,22 @@ export function AppRouter() {
             element={
               <RequirePermission permission={["targets.view_targets"]}>
                 <TargetDetailsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="targets/configurations"
+            element={
+              <RequirePermission permission={["targets.view_targets"]}>
+                <TargetConfigurationsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="targets/holidays"
+            element={
+              <RequirePermission permission={["holidays.view_holidays"]}>
+                <HolidaysPage />
               </RequirePermission>
             }
           />

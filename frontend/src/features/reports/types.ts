@@ -55,8 +55,18 @@ export interface TargetAchievementRow {
   start_date: string
   end_date: string
   target_count: number
+  base_target: number | null
+  adjusted_target: number | null
+  working_days: number | null
+  excluded_dates: string[]
+  is_adjusted: boolean
   achieved: number
+  achieved_in_window: number
+  remaining: number
+  overachievement: number
   achievement_percent: number
+  raw_achievement_percent: number
+  configuration_id: string | null
 }
 
 /**

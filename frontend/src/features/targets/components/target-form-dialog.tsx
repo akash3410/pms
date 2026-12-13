@@ -21,6 +21,7 @@ import { FormField, FormGrid } from "@/components/shared/form-field"
 import { useCreateTarget, useTargetEmployees, useUpdateTarget } from "@/features/targets/hooks"
 import { type EmployeeTarget } from "@/features/targets/types"
 import { normalizeError } from "@/lib/api/errors"
+import { todayIso } from "@/lib/format"
 import {
   PERIOD_TYPES,
   type DepartmentCode,
@@ -52,7 +53,8 @@ const schema = z
 
 type FormValues = z.infer<typeof schema>
 
-const today = () => new Date().toISOString().slice(0, 10)
+// Local business date for the date inputs; never a UTC-shifted value.
+const today = todayIso
 
 /**
  * Create or edit an employee target.

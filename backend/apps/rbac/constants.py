@@ -52,6 +52,10 @@ PERMISSION_CATALOGUE: dict[str, tuple[str, tuple[str, ...]]] = {
     # -- Targets -----------------------------------------------------------
     "targets.view_targets": ("View targets", (ALL, DEPARTMENT, OWN_PROFILE)),
     "targets.manage_targets": ("Manage targets", (ALL, DEPARTMENT)),
+    "targets.correct_credits": ("Reverse completion credits", (ALL,)),
+    # -- Holidays ----------------------------------------------------------
+    "holidays.view_holidays": ("View holiday calendar", (ALL, DEPARTMENT, OWN_PROFILE)),
+    "holidays.manage_holidays": ("Manage holiday calendar", (ALL, DEPARTMENT)),
     # -- Reports -----------------------------------------------------------
     "reports.view_reports": ("View reports", (ALL, DEPARTMENT)),
     # -- RBAC --------------------------------------------------------------
@@ -88,6 +92,7 @@ SCOPE_MODULES = (
     "production",
     "employees",
     "targets",
+    "holidays",
     "reports",
     "rbac",
     "departments",
@@ -119,6 +124,7 @@ def _production_permissions(department: str) -> dict[str, tuple[str, dict]]:
         "production.update_status": (ASSIGNED, assigned),
         "production.view_status_history": (ASSIGNED, assigned),
         "targets.view_targets": (OWN_PROFILE, {}),
+        "holidays.view_holidays": (ALL, {}),
         "employees.view_profile": (OWN_PROFILE, {}),
         "employees.edit_profile": (OWN_PROFILE, {}),
         "users.view_role_history": (OWN_PROFILE, {}),

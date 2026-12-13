@@ -202,39 +202,68 @@ merely being `COMPLETED` (or re-requesting `COMPLETED`) never creates credit.
 
 ## Employee targets
 
-Period types: **DAILY**, **WEEKLY**, **MONTHLY**.
+Targets are **employee-level** only (no factory/department aggregate targets)
+and are measured in **completed orders** (one eligible department completion =
+one `CompletionCredit`). See `docs/target-system.md` for the full architecture.
 
-- **Daily** — calendar day Mon–Sun days, 00:00–23:59:59.
-- **Weekly** — Monday 00:00:00 through Sunday 23:59:59 (calendar week, not a
-  rolling 7 days).
-- **Monthly** — first through last day of the calendar month.
+### Recurring configuration (current model)
 
-**Completion-date rule:** credit is based on the **actual completion date**
+- A `TargetConfiguration` is created once per `(employee, department)` and holds
+  independent **daily** and **weekly** targets. The weekly target is never
+  derived from the daily target.
+- It recurs indefinitely until paused/deactivated. Daily periods are the local
+  calendar day; weekly periods are Monday 00:00:00 through Sunday 23:59:59.
+- Activation and updates use the **next boundary**: daily starts tomorrow,
+  weekly starts next Monday. Nothing is applied retroactively.
+- Periods are materialised lazily and idempotently (reading targets or recording
+  a completion); no scheduler is required. Historical periods are never
+  rewritten.
+- **Weekly adjustment:** `ROUND_HALF_UP(base × actual working days / normal
+  working days)`. The weekly off-day (default Friday) leaves 6 normal working
+  days; holidays on the off-day are counted once. A holiday declared mid-week
+  only reduces future working days of that week.
+- **Pause/resume:** pause stops future periods; resume restarts at the next
+  daily/weekly boundary with no backfill.
+- **Employee lifecycle:** deactivation pauses configurations, reactivation never
+  resumes them automatically, and ending a department membership pauses that
+  department's configuration. A new department needs an explicit new
+  configuration.
+
+Legacy manually created targets (`configuration = NULL`) remain valid period
+records with `period_type` DAILY, WEEKLY or MONTHLY. `MONTHLY` is report-only for
+new work: there is no monthly target configuration, and monthly performance is
+reported from each credit's actual completion date.
+
+**Completion-date rule:** credit is based on the **actual local completion date**
 (the day the employee marked their department Completed), **not** the assignment
-date or order creation date.
+date or order creation date. All dates use `Asia/Dhaka` via
+`timezone.localdate()`.
 
 **Duplicate prevention:** a single order cannot earn more than one credit for
 the same employee + department + target period, even after reopen/re-complete.
 Enforced by `CompletionCredit UNIQUE(employee, order, target)`.
 
-**Reassignment:** prior credits remain with the original employee. A
-reassignment does not award past completions to the new employee, nor does it
-create credits retroactively. A genuine new completion **after** an Admin reopens
-(`COMPLETED → PENDING`) is a new completion event and credits the then-current
-assignee (Rule B).
+**Reassignment:** prior credits remain with the original employee. A genuine
+completion after reassignment credits the **current assignee**; a reassignment
+does not award past completions to the new employee or create credits
+retroactively.
 
-**Target integrity:** overlapping target configurations for the same
-`(employee, period_type)` are rejected (date ranges must not overlap).
-Different period types may coexist. Overlap prevention is concurrency-safe: it is
-serialised per employee (row lock) **and** enforced by a PostgreSQL exclusion
-constraint (`daterange && ` with `btree_gist`), so no two concurrent requests can
-create overlapping ranges.
+**Correction:** a credit is never deleted. `POST
+/api/v1/target-credits/{id}/reverse/` (permission `targets.correct_credits`)
+requires a reason, records actor/timestamp/reason and excludes the row from
+achievement.
 
-**Credit-attribution immutability:** once a target has earned any
-`CompletionCredit`, the fields that give those credits meaning — `employee`,
-`department`, `period_type`, `start_date`, `end_date` — become immutable
-(attempts return `400`). `target_count` (a goal, not an attribution) stays
-editable. Existing credits are never modified.
+**Target integrity:** legacy overlapping ranges for the same
+`(employee, period_type)` are rejected (row lock plus a PostgreSQL exclusion
+constraint with `btree_gist`), and generated periods are additionally unique per
+`(configuration, period_type, start_date)`. Only one non-deactivated
+configuration may exist per `(employee, department)`.
+
+**Generated periods are read-only:** changing a configuration is the only way
+to change future targets. Legacy manually created periods keep the old
+credit-attribution immutability rule: once credited, `employee`, `department`,
+`period_type` and the date range are immutable (`400`); `target_count` stays
+editable for legacy rows only.
 
 ## Data integrity safeguards
 
@@ -253,7 +282,7 @@ editable. Existing credits are never modified.
 
 ## Deployment prerequisite
 
-The target-overlap exclusion constraint requires the PostgreSQL `btree_gist`
+The target period constraints require the PostgreSQL `btree_gist`
 extension (trusted in PostgreSQL 13+). The migration installs it with
 `CREATE EXTENSION IF NOT EXISTS btree_gist`; on managed PostgreSQL ensure the
 extension is permitted/allow-listed or pre-create it with an administrative role.

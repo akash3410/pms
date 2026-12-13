@@ -239,8 +239,22 @@ function TargetSection() {
                   {formatDate(row.start_date)} – {formatDate(row.end_date)}
                 </span>
               </TableCell>
-              <TableCell className="text-right tabular">{row.target_count}</TableCell>
-              <TableCell className="text-right tabular">{row.achieved}</TableCell>
+              <TableCell className="text-right tabular">
+                {row.target_count}
+                {row.is_adjusted ? (
+                  <span className="block text-xs font-normal text-muted-foreground">
+                    adjusted from {row.base_target}
+                  </span>
+                ) : null}
+              </TableCell>
+              <TableCell className="text-right tabular">
+                {row.achieved}
+                {row.overachievement > 0 ? (
+                  <span className="block text-xs font-normal text-status-completed-foreground">
+                    +{row.overachievement} over
+                  </span>
+                ) : null}
+              </TableCell>
               <TableCell>
                 <div className="flex items-center gap-2">
                   <Progress

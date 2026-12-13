@@ -8,6 +8,7 @@
  */
 import {
   Building2,
+  CalendarDays,
   ClipboardList,
   FileBarChart2,
   HardHat,
@@ -90,6 +91,18 @@ export const NAV_SECTIONS: NavSection[] = [
         to: "/targets",
         icon: Target,
         permissions: ["targets.view_targets"],
+      },
+      {
+        label: "Target config",
+        to: "/targets/configurations",
+        icon: Target,
+        permissions: ["targets.view_targets"],
+      },
+      {
+        label: "Holidays",
+        to: "/targets/holidays",
+        icon: CalendarDays,
+        permissions: ["holidays.view_holidays"],
       },
       {
         label: "Reports",

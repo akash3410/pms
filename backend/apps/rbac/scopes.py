@@ -123,6 +123,23 @@ def targets_own_profile(user, options) -> Q:
 
 
 # --------------------------------------------------------------------------- #
+# holidays module (the calendar is not row-scoped by employee)
+# --------------------------------------------------------------------------- #
+def holidays_all(user, options) -> None:
+    return None
+
+
+def holidays_department(user, options) -> None:
+    # The calendar is shared: a department-scoped viewer still sees the whole
+    # calendar, because a holiday applies to every department.
+    return None
+
+
+def holidays_own_profile(user, options) -> None:
+    return None
+
+
+# --------------------------------------------------------------------------- #
 # departments module
 # --------------------------------------------------------------------------- #
 def departments_all(user, options) -> None:
@@ -169,11 +186,18 @@ SCOPE_BUILDERS: dict[str, dict[str, object]] = {
         DEPARTMENT: targets_department,
         OWN_PROFILE: targets_own_profile,
     },
+    "holidays": {
+        ALL: holidays_all,
+        DEPARTMENT: holidays_department,
+        OWN_PROFILE: holidays_own_profile,
+    },
     "departments": {
         ALL: departments_all,
         DEPARTMENT: departments_department,
     },
-    "reports": {ALL: orders_all},
+    # Target reports are rows of employee targets, so a DEPARTMENT-scoped report
+    # viewer is limited to their own departments instead of seeing everything.
+    "reports": {ALL: orders_all, DEPARTMENT: targets_department},
     "rbac": {ALL: orders_all},
     "invitations": {ALL: orders_all},
     "audit": {ALL: orders_all},

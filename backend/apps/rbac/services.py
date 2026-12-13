@@ -127,6 +127,20 @@ def _actor_is_superuser(actor) -> bool:
 # --------------------------------------------------------------------------- #
 # System-role department membership
 # --------------------------------------------------------------------------- #
+def _pause_targets_for_department(user, department_code: str, actor, *, reason: str) -> None:
+    """Stop recurring targets for a department the employee has left.
+
+    Imported lazily to avoid a module cycle between RBAC and targets. Target
+    history is preserved; only future recurrence stops, and a new configuration
+    must be created explicitly.
+    """
+    from apps.targets.services import pause_configurations_for_employee
+
+    pause_configurations_for_employee(
+        user, department=department_code, actor=actor, reason=reason
+    )
+
+
 def _grant_system_departments(user, role: Role, actor) -> None:
     """Ensure the departments implied by a system role are active memberships.
 
@@ -185,6 +199,9 @@ def _release_system_departments(user, role: Role, actor) -> None:
             department__code=code,
             ended_at__isnull=True,
         ).update(ended_at=now, is_primary=False)
+        _pause_targets_for_department(
+            user, code, actor, reason="Department membership ended with role"
+        )
 
 
 # --------------------------------------------------------------------------- #
@@ -619,6 +636,12 @@ def end_department_membership(actor, membership: DepartmentMembership, *, reques
     membership.ended_at = timezone.now()
     membership.is_primary = False
     membership.save(update_fields=["ended_at", "is_primary", "updated_at"])
+    _pause_targets_for_department(
+        user,
+        membership.department.code,
+        actor,
+        reason="Department membership ended",
+    )
     record(
         actor=actor,
         action="department.member_removed",
@@ -692,6 +715,15 @@ def deactivate_user(actor, target, *, request=None) -> dict:
     )
     DepartmentMembership.objects.filter(user=target, ended_at__isnull=True).update(
         ended_at=now, is_primary=False
+    )
+
+    # Recurring targets stop automatically. They are paused (never deleted) and
+    # reactivation deliberately does not resume them: an administrator must
+    # review and resume each configuration explicitly.
+    from apps.targets.services import pause_configurations_for_employee
+
+    pause_configurations_for_employee(
+        target, actor=actor, reason="Employee deactivated"
     )
 
     record(
