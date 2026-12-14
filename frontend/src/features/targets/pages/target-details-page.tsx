@@ -1,9 +1,10 @@
-import { ArrowLeft, Pencil, RefreshCw } from "lucide-react"
+import { ArrowLeft, Pencil, RefreshCw, Undo2 } from "lucide-react"
 import * as React from "react"
 import { Link, useParams } from "react-router-dom"
+import { toast } from "sonner"
 
 import { Can } from "@/app/access"
-import { ErrorState, LoadingState } from "@/components/feedback/states"
+import { EmptyState, ErrorState, LoadingState } from "@/components/feedback/states"
 import { PageHeader } from "@/components/layout/page-header"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -14,16 +15,284 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { Textarea } from "@/components/ui/textarea"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
 import { Alert, AlertDescription } from "@/components/ui/misc"
-import { TargetFormDialog } from "@/features/targets/components/target-form-dialog"
 import { TargetProgress } from "@/features/targets/components/target-progress"
-import { useTarget } from "@/features/targets/hooks"
+import {
+  useCompletionCredits,
+  useReverseCredit,
+  useTarget,
+} from "@/features/targets/hooks"
+import type { CompletionCredit } from "@/features/targets/types"
+import { useAuditTrail } from "@/features/rbac/hooks"
 import { daysInRange, formatDate, formatDateTime, humanize } from "@/lib/format"
+import { normalizeError } from "@/lib/api/errors"
+
+/* -------------------------------------------------------------------------- */
+/* Completion credits (read + reverse; never deleted)                          */
+/* -------------------------------------------------------------------------- */
+
+function ReverseCreditDialog({
+  credit,
+  onOpenChange,
+}: {
+  credit: CompletionCredit
+  onOpenChange: (open: boolean) => void
+}) {
+  const [reason, setReason] = React.useState("")
+  const reverse = useReverseCredit()
+
+  const close = () => {
+    if (reverse.isPending) return
+    setReason("")
+    onOpenChange(false)
+  }
+
+  const submit = () => {
+    const trimmed = reason.trim()
+    if (!trimmed) return
+    reverse.mutate(
+      { id: credit.id, reason: trimmed },
+      {
+        onSuccess: () => {
+          toast.success("Completion credit reversed. The record is preserved.")
+          close()
+        },
+        onError: (error) => toast.error(normalizeError(error).detail),
+      },
+    )
+  }
+
+  return (
+    <Dialog open onOpenChange={close}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Reverse completion credit</DialogTitle>
+          <DialogDescription>
+            The credit is marked reversed with your reason and an audit event —
+            the row itself is never deleted.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-2 text-sm">
+          <p className="text-muted-foreground">
+            {credit.employee.full_name} · {humanize(credit.department)} ·{" "}
+            {formatDate(credit.credit_date)} · order {credit.order}
+          </p>
+          <Textarea
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            placeholder="Why is this credit being reversed?"
+            rows={3}
+          />
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={close} disabled={reverse.isPending}>
+            Cancel
+          </Button>
+          <Button
+            variant="destructive"
+            onClick={submit}
+            disabled={reverse.isPending || !reason.trim()}
+          >
+            {reverse.isPending ? "Working…" : "Reverse credit"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function CompletionCreditsCard({ targetId }: { targetId: string }) {
+  const credits = useCompletionCredits({ target: targetId })
+  const [reversing, setReversing] = React.useState<CompletionCredit | null>(null)
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Completion credits</CardTitle>
+        <CardDescription>
+          One credit per eligible department completion, attributed by the
+          backend. Reversals keep the row and require a reason.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {credits.isPending ? (
+          <LoadingState label="Loading credits…" />
+        ) : credits.isError ? (
+          <ErrorState
+            error={credits.error}
+            title="Could not load completion credits"
+            onRetry={() => void credits.refetch()}
+          />
+        ) : credits.data.results.length === 0 ? (
+          <EmptyState
+            title="No credits yet"
+            description="Credits appear here as soon as an eligible department completes an order in this period."
+          />
+        ) : (
+          <div className="space-y-3">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Date</TableHead>
+                  <TableHead>Employee</TableHead>
+                  <TableHead>Department</TableHead>
+                  <TableHead>Order</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right">Action</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {credits.data.results.map((credit) => (
+                  <TableRow key={credit.id}>
+                    <TableCell className="tabular">
+                      {formatDate(credit.credit_date)}
+                    </TableCell>
+                    <TableCell className="font-medium">
+                      {credit.employee.full_name}
+                    </TableCell>
+                    <TableCell>{humanize(credit.department)}</TableCell>
+                    <TableCell className="font-mono text-xs">
+                      {credit.order}
+                    </TableCell>
+                    <TableCell>
+                      {credit.is_reversed ? (
+                        <Badge variant="destructive">Reversed</Badge>
+                      ) : (
+                        <Badge variant="success">Counted</Badge>
+                      )}
+                      {credit.is_reversed && credit.reversal_reason ? (
+                        <p className="mt-1 max-w-56 text-xs text-muted-foreground">
+                          {credit.reversal_reason}
+                          {credit.reversed_by
+                            ? ` — ${credit.reversed_by.full_name}`
+                            : ""}
+                        </p>
+                      ) : null}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Can permission="targets.correct_credits">
+                        {!credit.is_reversed ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-destructive"
+                            onClick={() => setReversing(credit)}
+                          >
+                            <Undo2 className="size-3.5" /> Reverse
+                          </Button>
+                        ) : null}
+                      </Can>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            {credits.data.count > credits.data.results.length ? (
+              <p className="text-xs text-muted-foreground">
+                Showing {credits.data.results.length} of {credits.data.count}{" "}
+                credits.
+              </p>
+            ) : null}
+          </div>
+        )}
+        {reversing ? (
+          <ReverseCreditDialog credit={reversing} onOpenChange={() => setReversing(null)} />
+        ) : null}
+      </CardContent>
+    </Card>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/* Audit history for this period                                               */
+/* -------------------------------------------------------------------------- */
+
+function TargetHistoryCard({
+  targetId,
+  configurationId,
+}: {
+  targetId: string
+  configurationId: string | null
+}) {
+  // Generated periods are governed by their configuration, so the lifecycle
+  // events (create/update/pause/resume/deactivate) target the configuration;
+  // legacy rows are looked up by their own id.
+  const search = configurationId ?? targetId
+  const trail = useAuditTrail({ search, page_size: 20, ordering: "-created_at" })
+
+  return (
+    <Can permission="audit_logs.view_logs">
+      <Card>
+        <CardHeader>
+          <CardTitle>History</CardTitle>
+          <CardDescription>
+            Audit events recorded for this {configurationId ? "configuration" : "period"}.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {trail.isPending ? (
+            <LoadingState label="Loading history…" />
+          ) : trail.isError ? (
+            <ErrorState
+              error={trail.error}
+              title="Could not load the audit trail"
+              onRetry={() => void trail.refetch()}
+            />
+          ) : trail.data.results.length === 0 ? (
+            <EmptyState
+              title="No recorded events"
+              description="Configuration, holiday and credit changes appear here."
+            />
+          ) : (
+            <ul className="divide-y divide-border text-sm">
+              {trail.data.results.map((event) => (
+                <li key={event.id} className="flex items-baseline justify-between gap-3 py-2">
+                  <span className="font-medium">
+                    {humanize(event.action.replace(/\./g, " "))}
+                  </span>
+                  <span className="text-right text-xs text-muted-foreground">
+                    {event.actor_label || "system"} ·{" "}
+                    {formatDateTime(event.created_at)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="mt-3">
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/admin/audit">Open full audit log</Link>
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+    </Can>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/* Page                                                                        */
+/* -------------------------------------------------------------------------- */
 
 export function TargetDetailsPage() {
   const { targetId } = useParams<{ targetId: string }>()
   const query = useTarget(targetId)
-  const [editOpen, setEditOpen] = React.useState(false)
 
   if (!targetId) {
     return <ErrorState error={new Error("Missing target id")} title="Invalid target link" />
@@ -48,7 +317,6 @@ export function TargetDetailsPage() {
   }
 
   const target = query.data
-  const frozen = target.achieved_count > 0
 
   return (
     <div className="space-y-5">
@@ -75,21 +343,16 @@ export function TargetDetailsPage() {
               <RefreshCw className={query.isFetching ? "size-4 animate-spin" : "size-4"} />
               Refresh
             </Button>
-            <Can permission="targets.manage_targets">
-              {target.is_managed ? (
+            {target.is_managed ? (
+              <Can permission="targets.manage_targets">
                 <Button size="sm" asChild>
                   <Link to="/targets/configurations">
                     <Pencil className="size-4" />
                     Edit configuration
                   </Link>
                 </Button>
-              ) : (
-                <Button size="sm" onClick={() => setEditOpen(true)}>
-                  <Pencil className="size-4" />
-                  Edit target
-                </Button>
-              )}
-            </Can>
+              </Can>
+            ) : null}
           </>
         }
       />
@@ -146,22 +409,24 @@ export function TargetDetailsPage() {
                 </AlertDescription>
               </Alert>
             ) : null}
-            {target.is_managed ? (
-              <Alert>
-                <AlertDescription>
-                  This period is generated by a recurring target configuration. It
-                  is read-only; change the employee&apos;s configuration instead.
-                </AlertDescription>
-              </Alert>
-            ) : frozen ? (
-              <Alert>
-                <AlertDescription>
-                  This target already holds completion credits, so the employee,
-                  department, period type and date range are immutable. Only the
-                  target count can still be adjusted.
-                </AlertDescription>
-              </Alert>
-            ) : null}
+            <Alert>
+              <AlertDescription>
+                {target.is_managed ? (
+                  <>
+                    This period is generated by a recurring target
+                    configuration. It is read-only; change the employee&apos;s
+                    configuration instead.
+                  </>
+                ) : (
+                  <>
+                    This is a preserved legacy period. Target periods are
+                    read-only for everyone — new targets come only from
+                    recurring configurations, and historical periods are never
+                    edited or deleted.
+                  </>
+                )}
+              </AlertDescription>
+            </Alert>
           </CardContent>
         </Card>
 
@@ -200,19 +465,21 @@ export function TargetDetailsPage() {
                 <p className="font-medium tabular">{target.working_days}</p>
               </div>
             ) : null}
+            <div>
+              <p className="text-xs text-muted-foreground">Source</p>
+              <p className="font-medium">
+                {target.is_managed ? "Recurring configuration" : "Legacy manual"}
+              </p>
+            </div>
           </CardContent>
         </Card>
       </div>
 
-      <Can permission="targets.manage_targets">
-        {!target.is_managed ? (
-          <TargetFormDialog
-            open={editOpen}
-            onOpenChange={setEditOpen}
-            target={target}
-          />
-        ) : null}
-      </Can>
+      <CompletionCreditsCard targetId={target.id} />
+      <TargetHistoryCard
+        targetId={target.id}
+        configurationId={target.configuration}
+      />
     </div>
   )
 }

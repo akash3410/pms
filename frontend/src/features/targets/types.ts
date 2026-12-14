@@ -34,16 +34,6 @@ export interface EmployeeTarget {
   overachievement: number
 }
 
-/** Legacy manual target input (recurring periods are configuration-managed). */
-export interface TargetInput {
-  employee: string
-  department: DepartmentCode
-  period_type: PeriodType
-  start_date: string
-  end_date: string
-  target_count: number
-}
-
 export interface TargetListParams {
   page?: number
   page_size?: number

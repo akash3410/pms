@@ -52,13 +52,29 @@ def normal_working_days(off_weekday: int) -> int:
     return sum(1 for weekday in range(7) if weekday != off_weekday)
 
 
-def weekly_working_days(week_start: date, excluded: set[date], off_weekday: int) -> int:
-    """Eligible working days in the week, excluding the off-day and holidays."""
+def working_days_between(
+    start: date, end: date, excluded: set[date], off_weekday: int
+) -> int:
+    """Eligible working days in the inclusive ``start``–``end`` range.
+
+    A weekly period that starts mid-week (a configuration created on a
+    Wednesday) only counts the days it actually covers, so its target is never
+    prorated against days that had no target.
+    """
+    if end < start:
+        return 0
     return sum(
         1
-        for offset in range(7)
-        if (day := week_start + timedelta(days=offset)).weekday() != off_weekday
+        for offset in range((end - start).days + 1)
+        if (day := start + timedelta(days=offset)).weekday() != off_weekday
         and day not in excluded
+    )
+
+
+def weekly_working_days(week_start: date, excluded: set[date], off_weekday: int) -> int:
+    """Eligible working days in the week, excluding the off-day and holidays."""
+    return working_days_between(
+        week_start, week_start + timedelta(days=6), excluded, off_weekday
     )
 
 

@@ -66,7 +66,7 @@ export function TargetsListPage() {
     <div className="space-y-5">
       <PageHeader
         title="Targets"
-        description="Per-employee production targets. Achievement counts come from completion credits awarded when a department completes an order."
+        description="Per-employee production targets. New periods come only from recurring configurations — legacy periods stay readable — and achievement counts come from completion credits awarded when a department completes an order."
         crumbs={[{ label: "Targets" }]}
         actions={
           <>
@@ -152,7 +152,7 @@ export function TargetsListPage() {
             description={
               hasFilters
                 ? "Clear the filters to see all targets."
-                : "Create a target to start tracking an employee's expected output."
+                : "Create a recurring target configuration to start tracking an employee's expected output."
             }
             action={
               <Can permission="targets.manage_targets">
@@ -202,7 +202,7 @@ export function TargetsListPage() {
                       </span>
                     ) : (
                       <span className="block text-xs text-muted-foreground">
-                        Manual
+                        Legacy
                       </span>
                     )}
                   </TableCell>

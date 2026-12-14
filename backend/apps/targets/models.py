@@ -56,9 +56,10 @@ class TargetConfiguration(TimeStampedUUIDModel):
     daily_target = models.PositiveIntegerField()
     weekly_target = models.PositiveIntegerField()
 
-    # Earliest date a period may start. Set to the next boundary on creation and
-    # again on resume, which is what makes "never retroactive" deterministic even
-    # when materialisation happens days later.
+    # Earliest date a period may start. Set to the creation date (weekly periods
+    # start on the Monday at the latest) and to the next boundary on resume,
+    # which is what makes "never applies to a past day" deterministic even when
+    # materialisation happens days later.
     daily_periods_from = models.DateField()
     weekly_periods_from = models.DateField()
 
@@ -118,7 +119,8 @@ class TargetConfigurationRevision(models.Model):
 
     Daily and weekly changes take effect independently (next day / next Monday),
     so a revision is keyed by period type rather than versioning the whole
-    configuration. Materialisation always picks the newest revision whose
+    configuration. A new configuration writes its first revision on the creation
+    date. Materialisation always picks the newest revision whose
     ``effective_from`` is on or before the period date.
     """
 

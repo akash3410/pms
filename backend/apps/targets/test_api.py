@@ -1,15 +1,30 @@
-"""API tests for targets and reports (Phase 6)."""
+"""API tests for target periods, completion credits and reports.
+
+Recurring-only policy (POMS rule 2.1): the period endpoint is read-only. No
+new ``EmployeeTarget`` may be created through a normal API workflow — not by an
+admin and not by a superuser — and neither legacy nor generated periods can be
+edited there. Those tests are paired with model-level coverage that keeps the
+underlying integrity rules (overlap, credit protection, deletion safety)
+verified for rows that already exist.
+"""
 import io
 import threading
+from datetime import timedelta
 
 import pytest
+from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from PIL import Image
 from rest_framework.test import APIClient
 
-from apps.targets.models import CompletionCredit, EmployeeTarget
+from apps.targets.models import (
+    CompletionCredit,
+    EmployeeTarget,
+    TargetConfiguration,
+    TargetConfigurationRevision,
+)
 from common.enums import Department, PeriodType, ProductionStatus
 
 pytestmark = pytest.mark.django_db
@@ -27,7 +42,7 @@ def _img():
     return SimpleUploadedFile("c.png", buf.getvalue(), content_type="image/png")
 
 
-def _base_payload(employee, **over):
+def _period_payload(employee, **over):
     today = timezone.localdate()
     payload = {
         "employee": str(employee.pk),
@@ -41,63 +56,121 @@ def _base_payload(employee, **over):
     return payload
 
 
-class TestTargetCRUD:
-    def test_admin_creates_target(self, admin_user, cutting_user):
+def make_legacy_target(employee, created_by, *, day=None, target_count=10, **over):
+    """Create a pre-existing (configuration-less) period directly.
+
+    The API no longer writes periods, so historical rows are set up the way
+    they exist in production: straight into the table, which is exactly what
+    the read endpoints must keep serving.
+    """
+    day = day or timezone.localdate()
+    data = {
+        "employee": employee,
+        "department": Department.CUTTING,
+        "period_type": PeriodType.DAILY,
+        "start_date": day,
+        "end_date": day,
+        "target_count": target_count,
+        "base_target": target_count,
+        "adjusted_target": target_count,
+        "created_by": created_by,
+    }
+    data.update(over)
+    return EmployeeTarget.objects.create(**data)
+
+
+class TestTargetPeriodsAreReadOnly:
+    """The period endpoint never creates or mutates a target (rule 2.1)."""
+
+    def test_admin_cannot_create_target(self, admin_user, cutting_user):
         resp = auth_client(admin_user).post(
-            "/api/v1/targets/", _base_payload(cutting_user), format="json"
+            "/api/v1/targets/", _period_payload(cutting_user), format="json"
         )
-        assert resp.status_code == 201, resp.data
-        assert resp.data["target_count"] == 10
-        assert resp.data["achieved_count"] == 0
+        assert resp.status_code == 405
+        assert EmployeeTarget.objects.count() == 0
 
     def test_employee_cannot_create_target(self, cutting_user):
         resp = auth_client(cutting_user).post(
-            "/api/v1/targets/", _base_payload(cutting_user), format="json"
+            "/api/v1/targets/", _period_payload(cutting_user), format="json"
         )
-        assert resp.status_code == 403
+        assert resp.status_code == 405
+        assert EmployeeTarget.objects.count() == 0
 
-    def test_department_must_match_role(self, admin_user, operator_user):
-        # operator_user is OPERATOR; requesting CUTTING department should fail.
-        resp = auth_client(admin_user).post(
-            "/api/v1/targets/", _base_payload(operator_user), format="json"
+    def test_superuser_gets_no_manual_creation_exception(self, cutting_user):
+        root = get_user_model().objects.create_superuser(
+            username="root-targets", password="R00t-Pass-9x!"
         )
-        assert resp.status_code == 400
-
-    def test_end_before_start_rejected(self, admin_user, cutting_user):
-        payload = _base_payload(
-            cutting_user, start_date="2026-12-10", end_date="2026-12-01"
+        resp = auth_client(root).post(
+            "/api/v1/targets/", _period_payload(cutting_user), format="json"
         )
-        resp = auth_client(admin_user).post("/api/v1/targets/", payload, format="json")
-        assert resp.status_code == 400
+        assert resp.status_code == 405
+        assert EmployeeTarget.objects.count() == 0
 
-    def test_overlap_rejected(self, admin_user, cutting_user):
-        client = auth_client(admin_user)
-        first = client.post("/api/v1/targets/", _base_payload(cutting_user), format="json")
-        assert first.status_code == 201
-        second = client.post("/api/v1/targets/", _base_payload(cutting_user), format="json")
-        assert second.status_code == 400
-
-    def test_non_overlapping_daily_ok(self, admin_user, cutting_user):
-        client = auth_client(admin_user)
-        today = timezone.localdate()
-        a = client.post("/api/v1/targets/", _base_payload(cutting_user), format="json")
-        b = client.post(
-            "/api/v1/targets/",
-            _base_payload(
-                cutting_user,
-                start_date=(today).isoformat(),
-                end_date=(today).isoformat(),
-            ),
-            format="json",
+    def test_legacy_period_cannot_be_edited(self, admin_user, cutting_user):
+        target = make_legacy_target(cutting_user, admin_user)
+        resp = auth_client(admin_user).patch(
+            f"/api/v1/targets/{target.pk}/", {"target_count": 999}, format="json"
         )
-        assert a.status_code == 201
-        assert b.status_code == 400  # same day overlaps
+        assert resp.status_code == 405
+        target.refresh_from_db()
+        assert target.target_count == 10
+
+    def test_generated_period_cannot_be_edited(self, admin_user, cutting_user):
+        from apps.targets.services import materialize_configuration
+        from apps.targets.test_recurring import anchor_to_today, make_configuration
+
+        configuration = anchor_to_today(make_configuration(admin_user, cutting_user))
+        materialize_configuration(configuration)
+        generated = EmployeeTarget.objects.filter(configuration=configuration).first()
+        if generated is None:
+            pytest.skip("Today is the weekly off-day and no period exists.")
+        resp = auth_client(admin_user).patch(
+            f"/api/v1/targets/{generated.pk}/", {"target_count": 999}, format="json"
+        )
+        assert resp.status_code == 405
+        generated.refresh_from_db()
+        assert generated.target_count != 999
+
+    def test_period_cannot_be_deleted(self, admin_user, cutting_user):
+        target = make_legacy_target(cutting_user, admin_user)
+        resp = auth_client(admin_user).delete(f"/api/v1/targets/{target.pk}/")
+        assert resp.status_code == 405
+        assert EmployeeTarget.objects.filter(pk=target.pk).exists()
+
+
+class TestTargetPeriodReadCompatibility:
+    """Legacy and generated periods stay fully readable (rule 2.1)."""
 
     def test_admin_can_list_targets(self, admin_user, cutting_user):
-        auth_client(admin_user).post("/api/v1/targets/", _base_payload(cutting_user), format="json")
+        make_legacy_target(cutting_user, admin_user)
         resp = auth_client(admin_user).get("/api/v1/targets/")
         assert resp.status_code == 200
         assert resp.data["count"] == 1
+        row = resp.data["results"][0]
+        assert row["target_count"] == 10
+        assert row["is_managed"] is False
+
+    def test_generated_period_is_flagged_managed(self, admin_user, cutting_user):
+        from apps.targets.services import materialize_configuration
+        from apps.targets.test_recurring import anchor_to_today, make_configuration
+
+        configuration = anchor_to_today(make_configuration(admin_user, cutting_user))
+        materialize_configuration(configuration)
+        generated = EmployeeTarget.objects.filter(configuration=configuration).first()
+        if generated is None:
+            pytest.skip("Today is the weekly off-day and no period exists.")
+        resp = auth_client(admin_user).get(f"/api/v1/targets/{generated.pk}/")
+        assert resp.status_code == 200
+        assert resp.data["is_managed"] is True
+        assert resp.data["configuration"] == str(configuration.pk)
+
+    def test_employee_only_sees_own_periods(self, admin_user, cutting_user, operator_user):
+        make_legacy_target(cutting_user, admin_user)
+        make_legacy_target(operator_user, admin_user, department=Department.OPERATOR)
+        resp = auth_client(cutting_user).get("/api/v1/targets/")
+        assert resp.status_code == 200
+        assert resp.data["count"] == 1
+        assert resp.data["results"][0]["employee"]["id"] == str(cutting_user.pk)
 
 
 class TestCompletionIntegration:
@@ -117,10 +190,7 @@ class TestCompletionIntegration:
         return resp.data["id"]
 
     def test_completion_creates_credit(self, admin_user, cutting_user, operator_user):
-        # Target for today
-        auth_client(admin_user).post(
-            "/api/v1/targets/", _base_payload(cutting_user), format="json"
-        )
+        make_legacy_target(cutting_user, admin_user)
         order_id = self._create_order(admin_user, cutting_user, operator_user)
         resp = auth_client(cutting_user).patch(
             f"/api/v1/orders/{order_id}/status/",
@@ -132,10 +202,10 @@ class TestCompletionIntegration:
             employee=cutting_user, order_id=order_id, department=Department.CUTTING
         ).count() == 1
 
-    def test_reopen_and_recomplete_no_double_credit(self, admin_user, cutting_user, operator_user):
-        auth_client(admin_user).post(
-            "/api/v1/targets/", _base_payload(cutting_user), format="json"
-        )
+    def test_reopen_and_recomplete_no_double_credit(
+        self, admin_user, cutting_user, operator_user
+    ):
+        make_legacy_target(cutting_user, admin_user)
         order_id = self._create_order(admin_user, cutting_user, operator_user)
         client = auth_client(cutting_user)
         client.patch(
@@ -162,7 +232,12 @@ class TestCompletionIntegration:
 
 
 class TestTargetImmutability:
-    """POMS-AUDIT-006: identity fields are immutable once credits exist."""
+    """POMS-AUDIT-006: identity fields are immutable once credits exist.
+
+    The endpoint no longer writes at all, so immutability is structural; these
+    tests prove that a credited period survives an attempted rewrite and that
+    its credits are untouched.
+    """
 
     def _create_order(self, admin_user, cutting_user, operator_user, number="ORD-TGT-2"):
         resp = auth_client(admin_user).post(
@@ -179,92 +254,68 @@ class TestTargetImmutability:
         return resp.data["id"]
 
     def _target_with_credit(self, admin_user, cutting_user, operator_user):
-        auth_client(admin_user).post(
-            "/api/v1/targets/", _base_payload(cutting_user), format="json"
-        )
+        target = make_legacy_target(cutting_user, admin_user)
         order_id = self._create_order(admin_user, cutting_user, operator_user)
         auth_client(cutting_user).patch(
             f"/api/v1/orders/{order_id}/status/",
             {"status": ProductionStatus.COMPLETED},
             format="json",
         )
+        return target
 
-    def test_cannot_change_employee_after_credit(self, admin_user, cutting_user, operator_user):
-        self._target_with_credit(admin_user, cutting_user, operator_user)
-        target = EmployeeTarget.objects.get(employee=cutting_user)
-        resp = auth_client(admin_user).patch(
-            f"/api/v1/targets/{target.pk}/",
+    def test_period_with_credit_is_read_only(self, admin_user, cutting_user, operator_user):
+        target = self._target_with_credit(admin_user, cutting_user, operator_user)
+        client = auth_client(admin_user)
+        for payload in (
             {"employee": str(operator_user.pk)},
-            format="json",
-        )
-        assert resp.status_code == 400
-
-    def test_cannot_change_period_type_after_credit(self, admin_user, cutting_user, operator_user):
-        self._target_with_credit(admin_user, cutting_user, operator_user)
-        target = EmployeeTarget.objects.get(employee=cutting_user)
-        resp = auth_client(admin_user).patch(
-            f"/api/v1/targets/{target.pk}/",
             {"period_type": PeriodType.WEEKLY},
-            format="json",
-        )
-        assert resp.status_code == 400
-
-    def test_cannot_change_dates_after_credit(self, admin_user, cutting_user, operator_user):
-        self._target_with_credit(admin_user, cutting_user, operator_user)
-        target = EmployeeTarget.objects.get(employee=cutting_user)
-        later = (target.start_date + timezone.timedelta(days=1)).isoformat()
-        resp = auth_client(admin_user).patch(
-            f"/api/v1/targets/{target.pk}/",
-            {"start_date": later, "end_date": later},
-            format="json",
-        )
-        assert resp.status_code == 400
-
-    def test_can_still_change_target_count_after_credit(self, admin_user, cutting_user, operator_user):
-        self._target_with_credit(admin_user, cutting_user, operator_user)
-        target = EmployeeTarget.objects.get(employee=cutting_user)
-        resp = auth_client(admin_user).patch(
-            f"/api/v1/targets/{target.pk}/",
+            {"start_date": "2030-01-01", "end_date": "2030-01-01"},
             {"target_count": 25},
-            format="json",
-        )
-        assert resp.status_code == 200, resp.data
+        ):
+            resp = client.patch(f"/api/v1/targets/{target.pk}/", payload, format="json")
+            assert resp.status_code == 405, payload
         target.refresh_from_db()
-        assert target.target_count == 25
+        assert target.target_count == 10
+        assert target.employee_id == cutting_user.pk
 
-    def test_partial_update_only_count_does_not_crash(self, admin_user, cutting_user, operator_user):
-        auth_client(admin_user).post(
-            "/api/v1/targets/", _base_payload(cutting_user), format="json"
+    def test_credit_survives_attempted_period_edit(self, admin_user, cutting_user, operator_user):
+        target = self._target_with_credit(admin_user, cutting_user, operator_user)
+        auth_client(admin_user).patch(
+            f"/api/v1/targets/{target.pk}/", {"target_count": 25}, format="json"
         )
-        target = EmployeeTarget.objects.get(employee=cutting_user)
-        resp = auth_client(admin_user).patch(
-            f"/api/v1/targets/{target.pk}/", {"target_count": 7}, format="json"
-        )
-        assert resp.status_code == 200, resp.data
+        assert CompletionCredit.objects.filter(target=target).count() == 1
 
 
-class TestTargetOverlapConcurrency:
+class TestTargetOverlapIntegrity:
     """POMS-AUDIT-006: overlap prevention is safe under concurrency."""
 
     def test_db_constraint_rejects_overlapping_targets(self, admin_user, cutting_user):
-        auth_client(admin_user).post(
-            "/api/v1/targets/", _base_payload(cutting_user), format="json"
-        )
-        # Bypass the service-layer check and insert an overlapping row directly;
-        # the PostgreSQL exclusion constraint must reject it.
+        make_legacy_target(cutting_user, admin_user)
+        # Bypass every application-level check and insert an overlapping row
+        # directly; the PostgreSQL exclusion constraint must reject it.
         with pytest.raises(IntegrityError), transaction.atomic():
-            EmployeeTarget.objects.create(
-                employee=cutting_user,
-                department=Department.CUTTING,
-                period_type=PeriodType.DAILY,
-                start_date=timezone.localdate(),
-                end_date=timezone.localdate(),
-                target_count=5,
-                created_by=admin_user,
-            )
+            make_legacy_target(cutting_user, admin_user, target_count=5)
+
+    def test_same_day_in_another_department_is_allowed(
+        self, admin_user, cutting_user
+    ):
+        make_legacy_target(cutting_user, admin_user)
+        make_legacy_target(
+            cutting_user, admin_user, department=Department.OPERATOR
+        )
+        assert EmployeeTarget.objects.filter(employee=cutting_user).count() == 2
 
     @pytest.mark.django_db(transaction=True)
     def test_concurrent_overlapping_targets_only_one_wins(self, admin_user, cutting_user):
+        """Two racing inserts can only ever produce one row.
+
+        PostgreSQL arbitrates the exclusion constraint; when it detects the
+        cross-transaction wait it aborts one participant instead of both, so
+        either a clean ``IntegrityError`` or a deadlock victim counts as the
+        rejected attempt.
+        """
+        from django.db import DatabaseError, OperationalError
+
         barrier = threading.Barrier(2)
         results = []
 
@@ -273,10 +324,11 @@ class TestTargetOverlapConcurrency:
 
             try:
                 barrier.wait(timeout=5)
-                resp = auth_client(admin_user).post(
-                    "/api/v1/targets/", _base_payload(cutting_user), format="json"
-                )
-                results.append(resp.status_code)
+                with transaction.atomic():
+                    make_legacy_target(cutting_user, admin_user, target_count=7)
+                results.append("created")
+            except (IntegrityError, OperationalError, DatabaseError):
+                results.append("rejected")
             except Exception as exc:  # noqa: BLE001
                 results.append(exc)
             finally:
@@ -293,8 +345,8 @@ class TestTargetOverlapConcurrency:
         connections.close_all()
 
         assert not any(isinstance(r, Exception) for r in results), results
-        # Exactly one create succeeds and one is rejected as overlapping.
-        assert sorted(results) == [201, 400]
+        assert results.count("created") == 1, results
+        assert results.count("rejected") == 1, results
         assert EmployeeTarget.objects.filter(employee=cutting_user).count() == 1
 
 
@@ -302,9 +354,7 @@ class TestCompletionCreditProtection:
     """POMS-AUDIT-019: CompletionCredit is immutable historical attribution."""
 
     def _target_with_credit(self, admin_user, cutting_user, operator_user):
-        auth_client(admin_user).post(
-            "/api/v1/targets/", _base_payload(cutting_user), format="json"
-        )
+        target = make_legacy_target(cutting_user, admin_user)
         resp = auth_client(admin_user).post(
             "/api/v1/orders/",
             {
@@ -322,7 +372,7 @@ class TestCompletionCreditProtection:
             {"status": ProductionStatus.COMPLETED},
             format="json",
         )
-        return EmployeeTarget.objects.get(employee=cutting_user)
+        return target
 
     def test_target_with_credits_cannot_be_deleted(self, admin_user, cutting_user, operator_user):
         from django.db.models.deletion import ProtectedError
@@ -334,14 +384,19 @@ class TestCompletionCreditProtection:
         assert CompletionCredit.objects.filter(target=target).exists()
         assert EmployeeTarget.objects.filter(pk=target.pk).exists()
 
-    def test_admin_blocks_deleting_target_with_credits(self, admin_user, cutting_user, operator_user):
+    def test_admin_blocks_deleting_any_target(self, admin_user, cutting_user, operator_user):
         from django.contrib.admin.sites import AdminSite
 
         from apps.targets.admin import EmployeeTargetAdmin
 
-        target = self._target_with_credit(admin_user, cutting_user, operator_user)
+        yesterday = timezone.localdate() - timedelta(days=1)
+        plain = make_legacy_target(cutting_user, admin_user, day=yesterday)
+        credited = self._target_with_credit(admin_user, cutting_user, operator_user)
         admin = EmployeeTargetAdmin(EmployeeTarget, AdminSite())
-        assert admin.has_delete_permission(None, target) is False
+        assert admin.has_delete_permission(None, plain) is False
+        assert admin.has_delete_permission(None, credited) is False
+        assert admin.has_add_permission(None) is False
+        assert admin.has_change_permission(None, plain) is False
 
     def test_admin_blocks_deleting_completion_credit(self, admin_user, cutting_user, operator_user):
         from django.contrib.admin.sites import AdminSite
@@ -352,6 +407,39 @@ class TestCompletionCreditProtection:
         admin = CompletionCreditAdmin(CompletionCredit, AdminSite())
         assert admin.has_delete_permission(None) is False
         assert admin.has_delete_permission(None, CompletionCredit.objects.first()) is False
+        assert admin.has_add_permission(None) is False
+        assert admin.has_change_permission(None) is False
+
+    def test_admin_blocks_deleting_configuration_and_revision(
+        self, admin_user, cutting_user
+    ):
+        from django.contrib.admin.sites import AdminSite
+
+        from apps.targets.admin import (
+            HolidayAdmin,
+            TargetConfigurationAdmin,
+            TargetConfigurationRevisionAdmin,
+        )
+        from apps.targets.models import Holiday
+        from apps.targets.test_recurring import make_configuration
+
+        configuration = make_configuration(admin_user, cutting_user)
+        site = AdminSite()
+        assert (
+            TargetConfigurationAdmin(TargetConfiguration, site).has_delete_permission(
+                None, configuration
+            )
+            is False
+        )
+        revision = TargetConfigurationRevision.objects.filter(
+            configuration=configuration
+        ).first()
+        assert (
+            TargetConfigurationRevisionAdmin(TargetConfigurationRevision, site)
+            .has_delete_permission(None, revision)
+            is False
+        )
+        assert HolidayAdmin(Holiday, site).has_delete_permission(None) is False
 
 
 class TestReports:
@@ -376,9 +464,7 @@ class TestReports:
         assert "cutting" in resp.data and "operator" in resp.data
 
     def test_targets_report(self, admin_user, cutting_user):
-        auth_client(admin_user).post(
-            "/api/v1/targets/", _base_payload(cutting_user), format="json"
-        )
+        make_legacy_target(cutting_user, admin_user)
         resp = auth_client(admin_user).get("/api/v1/reports/targets/")
         assert resp.status_code == 200
         assert isinstance(resp.data, list)
@@ -443,11 +529,9 @@ class TestReportsHardening:
         assert after == before
 
     def test_targets_report_respects_limit(self, admin_user, cutting_user, operator_user):
-        auth_client(admin_user).post("/api/v1/targets/", _base_payload(cutting_user), format="json")
-        auth_client(admin_user).post(
-            "/api/v1/targets/",
-            _base_payload(operator_user, department=Department.OPERATOR),
-            format="json",
+        make_legacy_target(cutting_user, admin_user)
+        make_legacy_target(
+            operator_user, admin_user, department=Department.OPERATOR
         )
         resp = auth_client(admin_user).get("/api/v1/reports/targets/?limit=1")
         assert resp.status_code == 200

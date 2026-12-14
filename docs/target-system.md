@@ -47,13 +47,14 @@ TargetConfiguration (employee, department, status,
 
 | Period | Boundaries | Activation/update rule |
 | --- | --- | --- |
-| Daily | Local calendar day 00:00–23:59 | Starts tomorrow; never applies to today |
-| Weekly | Monday 00:00 – Sunday 23:59 | Starts next Monday; changes also start next Monday |
+| Daily | Local calendar day 00:00–23:59 | Starts today on creation; a change starts tomorrow |
+| Weekly | Monday 00:00 – Sunday 23:59 | Starts today (rest of the week, prorated) on creation; a change starts next Monday |
 
-A configuration created on Sunday 13 December therefore starts the daily target
-on Monday 14 December and the weekly target on Monday 14 December. A change made
-on Wednesday starts the daily value on Thursday and the weekly value the
-following Monday.
+A configuration created on Wednesday 16 December starts the daily target that
+day and opens a weekly period for 16–20 December, prorated by the working days
+that remain (50 × 4/6 = 33). A change made on Wednesday starts the daily value on
+Thursday and the weekly value the following Monday. A period is never created
+for a day that has already passed.
 
 ## 4. Period generation
 

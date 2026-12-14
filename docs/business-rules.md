@@ -213,8 +213,10 @@ one `CompletionCredit`). See `docs/target-system.md` for the full architecture.
   derived from the daily target.
 - It recurs indefinitely until paused/deactivated. Daily periods are the local
   calendar day; weekly periods are Monday 00:00:00 through Sunday 23:59:59.
-- Activation and updates use the **next boundary**: daily starts tomorrow,
-  weekly starts next Monday. Nothing is applied retroactively.
+- Creation starts **on the current day**: the daily target applies today and
+  the weekly target covers the rest of this week, prorated by the working days
+  that remain. Updates use the **next boundary** (daily tomorrow, weekly next
+  Monday). No period is ever created for a day that has already passed.
 - Periods are materialised lazily and idempotently (reading targets or recording
   a completion); no scheduler is required. Historical periods are never
   rewritten.

@@ -50,9 +50,10 @@ type FormValues = z.infer<typeof schema>
 /**
  * Create or edit a recurring employee target configuration.
  *
- * The backend owns the effective dates: a new or changed daily target applies
- * from the next day and a weekly target from the next Monday. The dialog never
- * writes a date range, so no period can be rewritten retroactively.
+ * The backend owns the effective dates: a new configuration starts on the
+ * current day, while a changed daily target applies from the next day and a
+ * changed weekly target from the next Monday. The dialog never writes a date
+ * range, so no period can be rewritten retrospectively.
  */
 export function TargetConfigFormDialog({
   open,
@@ -111,7 +112,7 @@ export function TargetConfigFormDialog({
           weekly_target: values.weekly_target,
           notes: values.notes,
         })
-        toast.success("Configuration created. It starts at the next period.")
+        toast.success("Configuration created. The daily target starts today.")
       }
       onOpenChange(false)
     } catch (error) {
@@ -151,7 +152,7 @@ export function TargetConfigFormDialog({
           <AlertDescription>
             {isEdit
               ? "Changes take effect from the next daily period (tomorrow) and the next weekly period (next Monday). Existing periods are never rewritten."
-              : "A new configuration starts tomorrow for the daily target and next Monday for the weekly target. It never applies retroactively."}
+              : "A new configuration starts today: the daily target applies from today and the weekly target covers the rest of this week, adjusted for the days left."}
           </AlertDescription>
         </Alert>
 

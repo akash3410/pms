@@ -16,7 +16,6 @@ import type {
   TargetConfigurationInput,
   TargetConfigurationListParams,
   TargetConfigurationUpdateInput,
-  TargetInput,
   TargetListParams,
 } from "./types"
 
@@ -71,22 +70,6 @@ function invalidate(queryClient: ReturnType<typeof useQueryClient>, id?: string)
   void queryClient.invalidateQueries({ queryKey: targetKeys.all })
   if (id) void queryClient.invalidateQueries({ queryKey: targetKeys.detail(id) })
   void queryClient.invalidateQueries({ queryKey: ["reports"] })
-}
-
-export function useCreateTarget() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: (input: TargetInput) => targetsApi.create(input),
-    onSuccess: () => invalidate(queryClient),
-  })
-}
-
-export function useUpdateTarget(id: string) {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: (input: Partial<TargetInput>) => targetsApi.update(id, input),
-    onSuccess: () => invalidate(queryClient, id),
-  })
 }
 
 /* -------------------------------------------------------------------------- */
@@ -232,11 +215,27 @@ export function useUpdateWeeklyOffDay() {
 }
 
 export function useCompletionCredits(
-  params: { employee?: string; is_reversed?: boolean } = {},
+  params: { employee?: string; target?: string; is_reversed?: boolean } = {},
 ) {
   return useQuery({
     queryKey: targetKeys.credits(params),
     queryFn: () => targetCreditsApi.list({ ...params, page: 1 }),
     staleTime: 30_000,
+  })
+}
+
+/**
+ * Reverse a completion credit. The backend marks the row reversed with a
+ * reason and an audit event; nothing is ever deleted.
+ */
+export function useReverseCredit() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      targetCreditsApi.reverse(id, reason),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: targetKeys.all })
+      void queryClient.invalidateQueries({ queryKey: ["reports"] })
+    },
   })
 }

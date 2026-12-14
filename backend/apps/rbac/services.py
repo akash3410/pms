@@ -127,16 +127,19 @@ def _actor_is_superuser(actor) -> bool:
 # --------------------------------------------------------------------------- #
 # System-role department membership
 # --------------------------------------------------------------------------- #
-def _pause_targets_for_department(user, department_code: str, actor, *, reason: str) -> None:
+def _pause_targets_for_department(user, department_code: str, actor, *, reason: str) -> int:
     """Stop recurring targets for a department the employee has left.
 
     Imported lazily to avoid a module cycle between RBAC and targets. Target
     history is preserved; only future recurrence stops, and a new configuration
     must be created explicitly.
+
+    Returns how many configurations were paused so the transfer/deactivation
+    audit entry can state the blast radius of the change.
     """
     from apps.targets.services import pause_configurations_for_employee
 
-    pause_configurations_for_employee(
+    return pause_configurations_for_employee(
         user, department=department_code, actor=actor, reason=reason
     )
 
@@ -172,18 +175,18 @@ def _grant_system_departments(user, role: Role, actor) -> None:
         )
 
 
-def _release_system_departments(user, role: Role, actor) -> None:
+def _release_system_departments(user, role: Role, actor) -> int:
     """End memberships implied by a revoked system role.
 
     History is preserved: the membership is ended (``ended_at``), never deleted.
     A department is only released when no other active system role still grants
-    it.
+    it. Returns the number of target configurations paused as a result.
     """
     if not role.is_system:
-        return
+        return 0
     spec = SYSTEM_ROLES.get(role.code)
     if not spec:
-        return
+        return 0
     still_granted: set[str] = set()
     for assignment in UserRole.objects.filter(
         user=user, revoked_at__isnull=True, role__is_system=True
@@ -191,6 +194,7 @@ def _release_system_departments(user, role: Role, actor) -> None:
         still_granted.update(SYSTEM_ROLES.get(assignment.role.code, {}).get("departments", ()))
 
     now = timezone.now()
+    paused_targets = 0
     for code in spec.get("departments", ()):
         if code in still_granted:
             continue
@@ -199,9 +203,10 @@ def _release_system_departments(user, role: Role, actor) -> None:
             department__code=code,
             ended_at__isnull=True,
         ).update(ended_at=now, is_primary=False)
-        _pause_targets_for_department(
+        paused_targets += _pause_targets_for_department(
             user, code, actor, reason="Department membership ended with role"
         )
+    return paused_targets
 
 
 # --------------------------------------------------------------------------- #
@@ -433,7 +438,7 @@ def revoke_role(actor, assignment: UserRole, *, request=None) -> UserRole:
     assignment.revoked_at = timezone.now()
     assignment.revoked_by = actor if getattr(actor, "pk", None) else None
     assignment.save(update_fields=["revoked_at", "revoked_by", "updated_at"])
-    _release_system_departments(user, assignment.role, actor)
+    paused_targets = _release_system_departments(user, assignment.role, actor)
 
     if user.pk == getattr(actor, "pk", None):
         _assert_actor_retains_management(actor, before_keys)
@@ -447,6 +452,7 @@ def revoke_role(actor, assignment: UserRole, *, request=None) -> UserRole:
         before=before,
         after=_user_role_snapshot(user),
         request=request,
+        paused_target_configurations=paused_targets,
     )
     return assignment
 
@@ -636,7 +642,7 @@ def end_department_membership(actor, membership: DepartmentMembership, *, reques
     membership.ended_at = timezone.now()
     membership.is_primary = False
     membership.save(update_fields=["ended_at", "is_primary", "updated_at"])
-    _pause_targets_for_department(
+    paused_targets = _pause_targets_for_department(
         user,
         membership.department.code,
         actor,
@@ -648,6 +654,7 @@ def end_department_membership(actor, membership: DepartmentMembership, *, reques
         target=user,
         before=before,
         request=request,
+        paused_target_configurations=paused_targets,
     )
 
 
@@ -722,7 +729,7 @@ def deactivate_user(actor, target, *, request=None) -> dict:
     # review and resume each configuration explicitly.
     from apps.targets.services import pause_configurations_for_employee
 
-    pause_configurations_for_employee(
+    paused_targets = pause_configurations_for_employee(
         target, actor=actor, reason="Employee deactivated"
     )
 
@@ -734,6 +741,7 @@ def deactivate_user(actor, target, *, request=None) -> dict:
         after={"is_active": False, "roles": []},
         request=request,
         active_orders=active_orders,
+        paused_target_configurations=paused_targets,
     )
     return {"user": target, "active_orders": active_orders}
 
