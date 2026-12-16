@@ -95,6 +95,12 @@ class TargetConfigurationSerializer(serializers.ModelSerializer):
     updated_by = UserRefSerializer(read_only=True)
     current_daily = serializers.SerializerMethodField()
     current_weekly = serializers.SerializerMethodField()
+    daily_started = serializers.SerializerMethodField()
+    weekly_started = serializers.SerializerMethodField()
+    active_daily_target = serializers.SerializerMethodField()
+    active_weekly_target = serializers.SerializerMethodField()
+    pending_daily_target = serializers.SerializerMethodField()
+    pending_weekly_target = serializers.SerializerMethodField()
     next_daily_effective = serializers.SerializerMethodField()
     next_weekly_effective = serializers.SerializerMethodField()
 
@@ -109,6 +115,12 @@ class TargetConfigurationSerializer(serializers.ModelSerializer):
             "weekly_target",
             "daily_periods_from",
             "weekly_periods_from",
+            "daily_started",
+            "weekly_started",
+            "active_daily_target",
+            "active_weekly_target",
+            "pending_daily_target",
+            "pending_weekly_target",
             "next_daily_effective",
             "next_weekly_effective",
             "current_daily",
@@ -129,14 +141,75 @@ class TargetConfigurationSerializer(serializers.ModelSerializer):
     def get_current_weekly(self, obj) -> dict | None:
         return _period_payload(current_period(obj, PeriodType.WEEKLY))
 
-    def _next_effective(self, obj, period_type: str):
-        today = timezone.localdate()
+    @property
+    def _business_date(self):
+        """One Asia/Dhaka business date per serialised payload."""
+        cached = getattr(self, "_cached_business_date", None)
+        if cached is None:
+            cached = timezone.localdate()
+            self._cached_business_date = cached
+        return cached
+
+    def _boundary(self, obj, period_type: str):
+        if period_type == PeriodType.DAILY:
+            return obj.daily_periods_from
+        return obj.weekly_periods_from
+
+    def _started(self, obj, period_type: str) -> bool:
+        """True once the first period boundary of that type has arrived."""
+        return self._boundary(obj, period_type) <= self._business_date
+
+    def _pending_revision(self, obj, period_type: str):
+        """The next future revision that is a *change*, not the initial start.
+
+        A brand-new configuration already has revisions dated in the future (the
+        first daily and weekly boundary). Those describe when the configuration
+        starts; they must never be presented as a pending update.
+        """
+        revisions = obj.revisions.filter(period_type=period_type).order_by(
+            "effective_from", "created_at"
+        )
+        initial = revisions.first()
+        if initial is None:
+            return None
         return (
-            obj.revisions.filter(period_type=period_type, effective_from__gt=today)
-            .order_by("effective_from")
-            .values_list("effective_from", flat=True)
+            revisions.filter(effective_from__gt=self._business_date)
+            .exclude(pk=initial.pk)
+            .order_by("effective_from", "created_at")
             .first()
         )
+
+    def _pending(self, obj, period_type: str):
+        """Value of the next pending revision, or None when nothing is pending."""
+        revision = self._pending_revision(obj, period_type)
+        return revision.target_count if revision is not None else None
+
+    def _active_target(self, obj, period_type: str):
+        """Target of the period running today, as materialised by the backend."""
+        period = current_period(obj, period_type, on_date=self._business_date)
+        return period.target_count if period is not None else None
+
+    def _next_effective(self, obj, period_type: str):
+        revision = self._pending_revision(obj, period_type)
+        return revision.effective_from if revision is not None else None
+
+    def get_daily_started(self, obj) -> bool:
+        return self._started(obj, PeriodType.DAILY)
+
+    def get_weekly_started(self, obj) -> bool:
+        return self._started(obj, PeriodType.WEEKLY)
+
+    def get_active_daily_target(self, obj):
+        return self._active_target(obj, PeriodType.DAILY)
+
+    def get_active_weekly_target(self, obj):
+        return self._active_target(obj, PeriodType.WEEKLY)
+
+    def get_pending_daily_target(self, obj):
+        return self._pending(obj, PeriodType.DAILY)
+
+    def get_pending_weekly_target(self, obj):
+        return self._pending(obj, PeriodType.WEEKLY)
 
     def get_next_daily_effective(self, obj):
         return self._next_effective(obj, PeriodType.DAILY)

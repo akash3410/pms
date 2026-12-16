@@ -213,17 +213,24 @@ one `CompletionCredit`). See `docs/target-system.md` for the full architecture.
   derived from the daily target.
 - It recurs indefinitely until paused/deactivated. Daily periods are the local
   calendar day; weekly periods are Monday 00:00:00 through Sunday 23:59:59.
-- Creation starts **on the current day**: the daily target applies today and
-  the weekly target covers the rest of this week, prorated by the working days
-  that remain. Updates use the **next boundary** (daily tomorrow, weekly next
-  Monday). No period is ever created for a day that has already passed.
+- Creation starts at the **next boundary**, never on the creation day: the
+  daily target starts the next calendar day and the weekly target the next
+  Monday (a configuration created on Sunday starts both on Monday). Updates use
+  the same boundaries (daily tomorrow, weekly next Monday). No period is ever
+  created for a day that has already passed.
+- A weekly period is always a **complete Monday–Sunday week** carrying the whole
+  configured weekly target. There is no partial-week target and no proration.
+  A weekly update made on a Monday therefore applies from the following Monday.
 - Periods are materialised lazily and idempotently (reading targets or recording
-  a completion); no scheduler is required. Historical periods are never
-  rewritten.
-- **Weekly adjustment:** `ROUND_HALF_UP(base × actual working days / normal
-  working days)`. The weekly off-day (default Friday) leaves 6 normal working
-  days; holidays on the off-day are counted once. A holiday declared mid-week
-  only reduces future working days of that week.
+  a completion); no scheduler is required. Historical and running periods are
+  never rewritten.
+- **No holiday or off-day adjustment:** holidays and the weekly off-day are
+  recorded on a shared calendar but do not reduce, remove or prorate a recurring
+  daily or weekly target. Daily periods exist for every calendar day. Legacy
+  periods generated under the old rule keep their stored figures.
+- **Replacement configuration:** the old configuration keeps its history and
+  stops at the next boundary; the replacement keeps nothing of the old week and
+  starts its first full weekly period on the next Monday.
 - **Pause/resume:** pause stops future periods; resume restarts at the next
   daily/weekly boundary with no backfill.
 - **Employee lifecycle:** deactivation pauses configurations, reactivation never
@@ -236,10 +243,24 @@ records with `period_type` DAILY, WEEKLY or MONTHLY. `MONTHLY` is report-only fo
 new work: there is no monthly target configuration, and monthly performance is
 reported from each credit's actual completion date.
 
+**Periods are read-only:** `GET /api/v1/targets/` and `GET
+/api/v1/targets/{id}/` are the only methods. `POST`, `PUT`, `PATCH` and `DELETE`
+return `405` for every role, superusers included, and Django Admin exposes no
+add/change/delete action. A target changes only through an effective-dated
+`TargetConfiguration` operation, and a historical correction is a credit
+reversal, never a period edit.
+
 **Completion-date rule:** credit is based on the **actual local completion date**
 (the day the employee marked their department Completed), **not** the assignment
 date or order creation date. All dates use `Asia/Dhaka` via
 `timezone.localdate()`.
+
+**Required periods before credit selection:** a completion materialises the
+employee's active configurations for the credit date *before* any period is
+selected. The first completion of a new day therefore always writes both its
+daily and its weekly credit; an existing weekly period can never hide a missing
+daily period. Lost historical credits are never back-filled automatically —
+`python manage.py diagnose_missing_daily_credits` reports them read-only.
 
 **Duplicate prevention:** a single order cannot earn more than one credit for
 the same employee + department + target period, even after reopen/re-complete.

@@ -110,8 +110,9 @@ function WeeklyOffDayCard() {
           <CalendarOff className="size-4" /> Weekly off-day
         </CardTitle>
         <CardDescription>
-          One shared non-working day. It is excluded from every weekly target and
-          a holiday falling on it is counted only once.
+          One shared non-working day, used for planning and display only. It
+          does not remove a target: recurring daily and weekly targets cover
+          every calendar day.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-wrap items-end gap-3">
@@ -160,7 +161,7 @@ export function HolidaysPage() {
     <div className="space-y-5">
       <PageHeader
         title="Holiday calendar"
-        description="Government and factory holidays. Holidays reduce the eligible working days of a weekly target without rewriting elapsed days."
+        description="Government and factory holidays. The calendar is a shared reference: holidays are recorded and never deleted, and they do not reduce a recurring daily or weekly target."
         crumbs={[{ label: "Targets", to: "/targets" }, { label: "Holidays" }]}
         actions={
           <>
@@ -205,7 +206,7 @@ export function HolidaysPage() {
           <EmptyState
             icon={CalendarDays}
             title="No holidays for this year"
-            description="Add a holiday to adjust weekly targets for the affected week."
+            description="Add a holiday to record it on the shared calendar."
             action={
               <Can permission="holidays.manage_holidays">
                 <Button size="sm" onClick={() => setCreateOpen(true)}>

@@ -143,60 +143,60 @@ class TestPeriodMath:
 # Activation and materialisation
 # --------------------------------------------------------------------------- #
 class TestActivation:
-    def test_starts_on_the_creation_day(self, admin_user, cutting_user):
-        configuration = make_configuration(admin_user, cutting_user)
-        today = timezone.localdate()
-        assert configuration.daily_periods_from == today
-        assert configuration.weekly_periods_from == today
-        assert configuration.status == TargetStatus.ACTIVE
-
-    def test_materialising_today_creates_the_current_periods(
+    def test_starts_at_the_next_daily_and_weekly_boundaries(
         self, admin_user, cutting_user
     ):
         configuration = make_configuration(admin_user, cutting_user)
         today = timezone.localdate()
-        materialize_configuration(configuration)
+        assert configuration.daily_periods_from == today + timedelta(days=1)
+        assert configuration.weekly_periods_from == next_week_start(today)
+        assert configuration.status == TargetStatus.ACTIVE
 
-        weekly = EmployeeTarget.objects.get(
-            configuration=configuration, period_type=PeriodType.WEEKLY
-        )
-        assert weekly.start_date == today
-        assert weekly.end_date == weekly_bounds(today)[1]
-        assert weekly.base_target == 50
+    def test_creation_day_has_no_period(self, admin_user, cutting_user):
+        configuration = make_configuration(admin_user, cutting_user)
+        assert materialize_configuration(configuration) == {"daily": 0, "weekly": 0}
+        assert not EmployeeTarget.objects.filter(configuration=configuration).exists()
 
-        daily = EmployeeTarget.objects.filter(
-            configuration=configuration,
-            period_type=PeriodType.DAILY,
-            start_date=today,
-        )
-        if today.weekday() != get_weekly_off_day():
-            assert daily.count() == 1
-
-    def test_mid_week_creation_prorates_the_current_week(
+    def test_mid_week_creation_gets_only_a_full_week_from_next_monday(
         self, admin_user, cutting_user, monkeypatch
     ):
-        # Wednesday 16 Dec 2026; the week runs Mon 14 – Sun 20, Friday is off.
-        fixed_today = date(2026, 12, 16)
+        # Created Wednesday 16 Dec 2026: daily from Thursday 17, weekly from
+        # Monday 21 (the first complete Monday–Sunday week).
+        frozen = {"today": date(2026, 12, 16)}
         monkeypatch.setattr(
-            "apps.targets.services.timezone.localdate", lambda: fixed_today
+            "apps.targets.services.timezone.localdate", lambda: frozen["today"]
         )
         configuration = make_configuration(admin_user, cutting_user)
+        assert configuration.daily_periods_from == date(2026, 12, 17)
+        assert configuration.weekly_periods_from == date(2026, 12, 21)
+
+        frozen["today"] = date(2026, 12, 21)
         materialize_configuration(configuration)
 
         weekly = EmployeeTarget.objects.get(
             configuration=configuration, period_type=PeriodType.WEEKLY
         )
-        assert weekly.start_date == fixed_today
-        assert weekly.end_date == date(2026, 12, 20)
+        assert weekly.start_date == date(2026, 12, 21)
+        assert weekly.end_date == date(2026, 12, 27)
         assert weekly.base_target == 50
-        assert weekly.working_days == 4  # Wed, Thu, Sat, Sun
-        assert weekly.target_count == 33  # 50 × 4/6 = 33.33 → 33
+        assert weekly.target_count == 50  # never prorated
+        assert weekly.working_days == 7
 
-        daily = EmployeeTarget.objects.get(
-            configuration=configuration, period_type=PeriodType.DAILY
+        days = list(
+            EmployeeTarget.objects.filter(
+                configuration=configuration, period_type=PeriodType.DAILY
+            )
+            .order_by("start_date")
+            .values_list("start_date", flat=True)
         )
-        assert daily.start_date == fixed_today
-        assert daily.target_count == 10
+        # Thursday 17 through Monday 21: every calendar day, Friday included.
+        assert days == [
+            date(2026, 12, 17),
+            date(2026, 12, 18),
+            date(2026, 12, 19),
+            date(2026, 12, 20),
+            date(2026, 12, 21),
+        ]
 
     def test_no_period_is_created_before_the_creation_day(
         self, admin_user, cutting_user
@@ -217,9 +217,7 @@ class TestActivation:
         periods = EmployeeTarget.objects.filter(
             configuration=configuration, period_type=PeriodType.DAILY
         )
-        # Today may be the weekly off-day (Friday), in which case no daily period
-        # is applicable; otherwise exactly one period exists after both calls.
-        assert periods.count() in {0, 1}
+        assert periods.count() == 1
         assert first["daily"] + second["daily"] == periods.count()
 
     def test_weekly_materialisation_is_idempotent(self, admin_user, cutting_user):
@@ -262,12 +260,11 @@ class TestActivation:
         daily = EmployeeTarget.objects.filter(
             employee=cutting_user, period_type=PeriodType.DAILY, start_date=today
         )
-        if today.weekday() != get_weekly_off_day():
-            assert daily.count() == 2
-            assert {period.department for period in daily} == {
-                DepartmentCode.CUTTING,
-                DepartmentCode.OPERATOR,
-            }
+        assert daily.count() == 2
+        assert {period.department for period in daily} == {
+            DepartmentCode.CUTTING,
+            DepartmentCode.OPERATOR,
+        }
         weekly = EmployeeTarget.objects.filter(
             employee=cutting_user, period_type=PeriodType.WEEKLY
         )
@@ -284,8 +281,14 @@ class TestActivation:
             make_configuration(admin_user, cutting_user)
 
 
-class TestWeeklyAdjustment:
-    def _past_week_with_holiday(self, admin_user, cutting_user, holiday_offset, *, friday=False):
+class TestWeeklyCalendarTargets:
+    """A weekly period is always a full Monday–Sunday target.
+
+    Holidays and the weekly off-day are outside the agreed recurring scope: they
+    never reduce, remove or prorate a target.
+    """
+
+    def _past_week_with_holiday(self, admin_user, cutting_user, holiday_offset):
         today = timezone.localdate()
         week_start = today - timedelta(days=today.weekday() + 14)  # two Mondays ago
         configuration = make_configuration(admin_user, cutting_user)
@@ -310,114 +313,68 @@ class TestWeeklyAdjustment:
         )
         return configuration, period
 
-    def test_holiday_reduces_weekly_target(self, admin_user, cutting_user):
-        _, period = self._past_week_with_holiday(
-            admin_user, cutting_user, 2  # Wednesday
-        )
+    def test_holiday_never_reduces_the_weekly_target(
+        self, admin_user, cutting_user
+    ):
+        _, period = self._past_week_with_holiday(admin_user, cutting_user, 2)
         assert period.base_target == 50
-        assert period.working_days == 5
-        assert period.target_count == 42  # 50 × 5/6 = 41.66 → 42
-        assert period.adjusted_target == 42
-
-    def test_holiday_on_weekly_off_day_is_not_double_counted(self, admin_user, cutting_user):
-        _, period = self._past_week_with_holiday(
-            admin_user, cutting_user, 4  # Friday is the default off-day
-        )
-        assert period.working_days == 6
+        assert period.adjusted_target == 50
         assert period.target_count == 50
+        assert period.working_days == 7
+        assert period.excluded_dates == []
 
-    def test_adjustment_uses_base_not_previous_adjusted_value(self, admin_user, cutting_user):
+    def test_holiday_never_removes_a_daily_period(
+        self, admin_user, cutting_user, monkeypatch
+    ):
+        frozen = {"today": date(2026, 12, 14)}
+        monkeypatch.setattr(
+            "apps.targets.services.timezone.localdate", lambda: frozen["today"]
+        )
+        configuration = make_configuration(admin_user, cutting_user)  # daily from 15
+        make_holiday("Factory closed", date(2026, 12, 15), created_by=admin_user)
+        frozen["today"] = date(2026, 12, 15)
+        materialize_configuration(configuration)
+        assert EmployeeTarget.objects.filter(
+            configuration=configuration,
+            period_type=PeriodType.DAILY,
+            start_date=date(2026, 12, 15),
+        ).exists()
+
+    def test_historical_week_is_never_rewritten_by_an_update(
+        self, admin_user, cutting_user
+    ):
         configuration, period = self._past_week_with_holiday(
             admin_user, cutting_user, 2
         )
-        # Change the base weekly target; the current period is historical and
-        # must not be rewritten.
         update_configuration(
             actor=admin_user, configuration=configuration, weekly_target=60
         )
         period.refresh_from_db()
-        assert period.target_count == 42
+        assert period.target_count == 50
 
-    def test_mid_period_holiday_only_reduces_future_days(
+    def test_mid_week_holiday_does_not_change_the_running_week(
         self, admin_user, cutting_user, monkeypatch
     ):
-        # Wednesday 16 Dec 2026; week runs Mon 14 – Sun 20.
-        fixed_today = date(2026, 12, 16)
+        frozen = {"today": date(2026, 12, 14)}  # Monday
         monkeypatch.setattr(
-            "apps.targets.services.timezone.localdate", lambda: fixed_today
+            "apps.targets.services.timezone.localdate", lambda: frozen["today"]
         )
         configuration = make_configuration(admin_user, cutting_user)
-        week_start = date(2026, 12, 14)
-        TargetConfiguration.objects.filter(pk=configuration.pk).update(
-            weekly_periods_from=week_start
-        )
-        TargetConfigurationRevision.objects.filter(
-            configuration=configuration, period_type=PeriodType.WEEKLY
-        ).update(effective_from=week_start)
-        configuration.refresh_from_db()
-
-        # An elapsed Tuesday holiday declared today must not change the target.
-        past = make_holiday(
-            "Past Tuesday", date(2026, 12, 15), created_by=admin_user
-        )
-        Holiday.objects.filter(pk=past.pk).update(
-            created_at=timezone.make_aware(
-                datetime(2026, 12, 16, 12, 0), timezone.get_current_timezone()
-            )
-        )
-        materialize_configuration(configuration, through_date=fixed_today)
-        period = EmployeeTarget.objects.get(
-            configuration=configuration,
-            period_type=PeriodType.WEEKLY,
-            start_date=week_start,
-        )
-        assert period.target_count == 50
-        assert period.working_days == 6
-
-        # A future Thursday holiday reduces exactly one working day.
-        future = make_holiday(
-            "Future Thursday", date(2026, 12, 17), created_by=admin_user
-        )
-        Holiday.objects.filter(pk=future.pk).update(
-            created_at=timezone.make_aware(
-                datetime(2026, 12, 16, 12, 5), timezone.get_current_timezone()
-            )
-        )
-        materialize_configuration(configuration, through_date=fixed_today)
-        period.refresh_from_db()
-        assert period.target_count == 42
-        assert period.working_days == 5
-
-    def test_all_working_days_excluded_gives_zero(self, admin_user, cutting_user):
-        today = timezone.localdate()
-        week_start = today - timedelta(days=today.weekday() + 14)
-        configuration = make_configuration(admin_user, cutting_user)
-        TargetConfiguration.objects.filter(pk=configuration.pk).update(
-            weekly_periods_from=week_start
-        )
-        TargetConfigurationRevision.objects.filter(
-            configuration=configuration, period_type=PeriodType.WEEKLY
-        ).update(effective_from=week_start)
-        configuration.refresh_from_db()
-        off = get_weekly_off_day()
-        for offset in range(7):
-            day = week_start + timedelta(days=offset)
-            if day.weekday() == off:
-                continue
-            make_holiday(
-                f"Holiday {offset}",
-                day,
-                created_before=week_start - timedelta(days=3),
-                created_by=admin_user,
-            )
+        frozen["today"] = date(2026, 12, 21)
         materialize_configuration(configuration)
         period = EmployeeTarget.objects.get(
             configuration=configuration,
             period_type=PeriodType.WEEKLY,
-            start_date=week_start,
+            start_date=date(2026, 12, 21),
         )
-        assert period.target_count == 0
-        assert period.working_days == 0
+        assert period.target_count == 50
+
+        make_holiday("Mid-week holiday", date(2026, 12, 23), created_by=admin_user)
+        frozen["today"] = date(2026, 12, 24)
+        materialize_configuration(configuration)
+        period.refresh_from_db()
+        assert period.target_count == 50
+        assert period.excluded_dates == []
 
 
 class TestConfigurationLifecycle:
@@ -571,12 +528,8 @@ class TestCompletionCredits:
             credit_date=today,
         )
         period_types = {credit.target.period_type for credit in created}
-        assert PeriodType.WEEKLY in period_types
-        if today.weekday() != get_weekly_off_day():
-            assert len(created) == 2
-            assert PeriodType.DAILY in period_types
-        else:
-            assert len(created) == 1
+        assert len(created) == 2
+        assert period_types == {PeriodType.DAILY, PeriodType.WEEKLY}
 
     def test_repeated_completion_is_idempotent(self, admin_user, cutting_user, order):
         self._configured(admin_user, cutting_user)
@@ -765,10 +718,12 @@ class TestConfigurationAPI:
         assert resp.data["weekly_target"] == 50
         assert resp.data["status"] == "ACTIVE"
         today = timezone.localdate()
-        assert resp.data["daily_periods_from"] == str(today)
-        assert resp.data["weekly_periods_from"] == str(today)
+        assert resp.data["daily_periods_from"] == str(today + timedelta(days=1))
+        assert resp.data["weekly_periods_from"] == str(next_week_start(today))
+        assert resp.data["daily_started"] is False
+        assert resp.data["weekly_started"] is False
 
-    def test_created_configuration_period_is_listed_immediately(
+    def test_new_configuration_has_no_period_on_the_creation_day(
         self, admin_user, cutting_user
     ):
         client = auth_client(admin_user)
@@ -786,12 +741,23 @@ class TestConfigurationAPI:
 
         listed = client.get("/api/v1/targets/")
         assert listed.status_code == 200
-        assert listed.data["count"] >= 1
-        weekly = [
-            row for row in listed.data["results"] if row["period_type"] == "WEEKLY"
-        ]
-        assert weekly
-        assert weekly[0]["start_date"] == str(timezone.localdate())
+        assert listed.data["count"] == 0
+
+    def test_schedule_preview_reports_the_backend_effective_dates(
+        self, admin_user
+    ):
+        resp = auth_client(admin_user).get(
+            "/api/v1/target-configurations/schedule-preview/"
+        )
+        assert resp.status_code == 200, resp.data
+        today = timezone.localdate()
+        for section in ("new_configuration", "update_configuration"):
+            assert resp.data[section]["daily_effective_from"] == str(
+                today + timedelta(days=1)
+            )
+            assert resp.data[section]["weekly_effective_from"] == str(
+                next_week_start(today)
+            )
 
     def test_update_configuration_via_api(self, admin_user, cutting_user):
         configuration = make_configuration(admin_user, cutting_user)
@@ -1028,35 +994,28 @@ class TestEmployeeLifecycleHooks:
 # Holiday cancellation restores a future allocation (rule 5.4)
 # --------------------------------------------------------------------------- #
 class TestHolidayCancellation:
-    def test_cancelling_a_future_holiday_restores_the_weekly_target(
-        self, admin_user, cutting_user
+    def test_holiday_and_its_cancellation_never_change_the_target(
+        self, admin_user, cutting_user, monkeypatch
     ):
-        today = timezone.localdate()
-        week_start, _ = weekly_bounds(today)
-        off_day = get_weekly_off_day()
-        candidates = [
-            week_start + timedelta(days=offset)
-            for offset in range(7)
-            if week_start + timedelta(days=offset) > today
-            and (week_start + timedelta(days=offset)).weekday() != off_day
-        ]
-        if not candidates:
-            pytest.skip("No eligible future working day remains in this week.")
-        holiday_day = candidates[0]
-
-        configuration = anchor_to_today(make_configuration(admin_user, cutting_user))
+        frozen = {"today": date(2026, 12, 14)}  # Monday
+        monkeypatch.setattr(
+            "apps.targets.services.timezone.localdate", lambda: frozen["today"]
+        )
+        configuration = make_configuration(admin_user, cutting_user)
+        frozen["today"] = date(2026, 12, 21)
         materialize_configuration(configuration)
-        weekly = EmployeeTarget.objects.filter(
-            configuration=configuration, period_type=PeriodType.WEEKLY
-        ).first()
-        assert weekly is not None
+        weekly = EmployeeTarget.objects.get(
+            configuration=configuration,
+            period_type=PeriodType.WEEKLY,
+            start_date=date(2026, 12, 21),
+        )
         original = weekly.target_count
 
-        holiday = make_holiday("Ad-hoc holiday", holiday_day, created_by=admin_user)
+        holiday = make_holiday("Ad-hoc holiday", date(2026, 12, 23), created_by=admin_user)
         materialize_configuration(configuration)
         weekly.refresh_from_db()
-        assert weekly.target_count < original
-        assert holiday_day.isoformat() in (weekly.excluded_dates or [])
+        assert weekly.target_count == original
+        assert weekly.excluded_dates == []
 
         holiday.is_cancelled = True
         holiday.cancelled_at = timezone.now()
@@ -1067,7 +1026,6 @@ class TestHolidayCancellation:
         materialize_configuration(configuration)
         weekly.refresh_from_db()
         assert weekly.target_count == original
-        assert holiday_day.isoformat() not in (weekly.excluded_dates or [])
 
 
 # --------------------------------------------------------------------------- #

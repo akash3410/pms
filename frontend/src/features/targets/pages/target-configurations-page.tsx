@@ -31,7 +31,12 @@ import type {
   TargetConfigurationListParams,
   TargetStatus,
 } from "@/features/targets/types"
-import { formatDate, humanize } from "@/lib/format"
+import {
+  currentTargetLines,
+  initialStartLines,
+  pendingChangeLines,
+} from "@/features/targets/schedule"
+import { humanize } from "@/lib/format"
 import type { DepartmentCode } from "@/lib/api/types"
 import { normalizeError } from "@/lib/api/errors"
 
@@ -149,7 +154,7 @@ export function TargetConfigurationsPage() {
     <div className="space-y-5">
       <PageHeader
         title="Target configurations"
-        description="Recurring daily and weekly targets per employee and department. Configure once; periods are generated automatically."
+        description="Recurring daily and weekly targets per employee and department. Configure once; periods are generated automatically. A new configuration starts the next day (daily) and the next Monday (weekly)."
         crumbs={[{ label: "Targets", to: "/targets" }, { label: "Configurations" }]}
         actions={
           <>
@@ -240,9 +245,10 @@ export function TargetConfigurationsPage() {
                 <TableHead>Department</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Daily</TableHead>
-                <TableHead className="text-right">Weekly (base)</TableHead>
+                <TableHead className="text-right">Weekly</TableHead>
+                <TableHead>Starts</TableHead>
                 <TableHead>Current period</TableHead>
-                <TableHead>Next change</TableHead>
+                <TableHead>Scheduled change</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
@@ -269,34 +275,42 @@ export function TargetConfigurationsPage() {
                   <TableCell className="text-right tabular">
                     {configuration.weekly_target}
                   </TableCell>
+                  <TableCell className="text-sm text-muted-foreground">
+                    {initialStartLines(configuration).length > 0 ? (
+                      initialStartLines(configuration).map((line) => (
+                        <span key={line} className="block">
+                          {line}
+                        </span>
+                      ))
+                    ) : (
+                      <span>Started</span>
+                    )}
+                  </TableCell>
                   <TableCell className="text-sm">
                     {configuration.current_weekly ? (
-                      <>
-                        <span className="font-medium tabular">
-                          {configuration.current_weekly.achieved} /{" "}
-                          {configuration.current_weekly.target_count}
-                        </span>
-                        {configuration.current_weekly.base_target !== null &&
-                        configuration.current_weekly.base_target !==
-                          configuration.current_weekly.target_count ? (
-                          <span className="block text-xs text-muted-foreground">
-                            adjusted from {configuration.current_weekly.base_target}
-                          </span>
-                        ) : null}
-                      </>
+                      <span className="font-medium tabular">
+                        {configuration.current_weekly.achieved} /{" "}
+                        {configuration.current_weekly.target_count}
+                      </span>
                     ) : (
                       <span className="text-muted-foreground">Not started</span>
                     )}
-                  </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
-                    {configuration.next_daily_effective
-                      ? `Daily ${formatDate(configuration.next_daily_effective)}`
-                      : "—"}
-                    {configuration.next_weekly_effective ? (
-                      <span className="block">
-                        Weekly {formatDate(configuration.next_weekly_effective)}
+                    {currentTargetLines(configuration).length > 0 ? (
+                      <span className="block text-xs text-muted-foreground">
+                        {currentTargetLines(configuration).join(" · ")}
                       </span>
                     ) : null}
+                  </TableCell>
+                  <TableCell className="text-sm text-muted-foreground">
+                    {pendingChangeLines(configuration).length > 0 ? (
+                      pendingChangeLines(configuration).map((line) => (
+                        <span key={line} className="block">
+                          {line}
+                        </span>
+                      ))
+                    ) : (
+                      <span>—</span>
+                    )}
                   </TableCell>
                   <TableCell className="text-right">
                     <ConfigActions configuration={configuration} />

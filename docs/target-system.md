@@ -13,6 +13,11 @@ This document describes the employee-level recurring target system implemented i
   never derived as `daily × working days`.
 - A target is configured once and recurs automatically until it is paused,
   deactivated, or the employee becomes inactive.
+- Supported period types are `DAILY` and `WEEKLY` only. There is no monthly
+  target configuration; monthly reporting is built from actual credits.
+- A new configuration starts at the next boundary: the next day (daily) and the
+  next Monday (weekly). A weekly period is always a complete Monday–Sunday week
+  and is never prorated. See section 3.
 - All business dates use the backend timezone (`Asia/Dhaka` by default) and
   `timezone.localdate()`; browser UTC dates are never authoritative.
 
@@ -45,16 +50,38 @@ TargetConfiguration (employee, department, status,
 
 ## 3. Daily and weekly recurrence
 
-| Period | Boundaries | Activation/update rule |
-| --- | --- | --- |
-| Daily | Local calendar day 00:00–23:59 | Starts today on creation; a change starts tomorrow |
-| Weekly | Monday 00:00 – Sunday 23:59 | Starts today (rest of the week, prorated) on creation; a change starts next Monday |
+| Period | Boundaries | New configuration | Change to an existing configuration |
+| --- | --- | --- | --- |
+| Daily | Local calendar day 00:00–23:59 | Starts the next calendar day | Starts the next calendar day |
+| Weekly | Monday 00:00 – Sunday 23:59 | Starts the next Monday | Starts the next Monday |
 
-A configuration created on Wednesday 16 December starts the daily target that
-day and opens a weekly period for 16–20 December, prorated by the working days
-that remain (50 × 4/6 = 33). A change made on Wednesday starts the daily value on
-Thursday and the weekly value the following Monday. A period is never created
-for a day that has already passed.
+A new configuration **never** starts on the day it is created. Created on
+Tuesday 15 December, the daily target starts Wednesday 16 December and the first
+weekly period is Monday 21 – Sunday 27 December. The rule is implemented once, in
+`apps/targets/services.py::initial_effective_dates` and
+`revision_effective_dates`, and the UI reads it from the backend
+(`GET /api/v1/target-configurations/schedule-preview/`) instead of calculating it.
+
+| Configuration created | Daily starts | Weekly starts |
+| --- | --- | --- |
+| Monday | Tuesday | Following Monday |
+| Tuesday | Wednesday | Next Monday |
+| Wednesday | Thursday | Next Monday |
+| Thursday | Friday | Next Monday |
+| Friday | Saturday | Next Monday |
+| Saturday | Sunday | Next Monday |
+| Sunday | Monday | Tomorrow (Monday) |
+
+Consequences that the UI states explicitly:
+
+- The first weekly period is always a **complete Monday–Sunday week**. A partial
+  first week is never created and a weekly target is never prorated.
+- A weekly change made **on a Monday** keeps the running Monday–Sunday period and
+  starts on the **following Monday**.
+- Multiple updates on the same day keep the latest pending value; updates on
+  consecutive days take effect at their own boundaries; daily and weekly
+  revision streams stay independent.
+- No period is created before the effective date of its own track.
 
 ## 4. Period generation
 
@@ -62,7 +89,10 @@ Period creation is **lazy, deterministic and idempotent**:
 
 - Reading target periods, configurations or reports calls
   `materialize_all()` / `materialize_configuration()`.
-- Recording a completion materialises the period first if it is missing.
+- Recording a completion materialises every active configuration of the
+  employee and department for the credit date **before** any period is selected,
+  so a missing daily period is created even when a weekly period already covers
+  the date.
 - `python manage.py materialize_targets` is available for explicit pre-warming,
   but correctness never depends on it and no cron/Celery/Redis is required.
 - Materialisation stops at the local today; future periods are never created.
@@ -73,7 +103,20 @@ Period creation is **lazy, deterministic and idempotent**:
   `(employee, department, period_type)`. An employee may hold configurations in
   different departments, and daily/weekly periods are independent, so only that
   scope is treated as ambiguous.
-- Historical periods (`end_date < today`) are never rewritten.
+- A day or week already covered by a legacy manual target is skipped, never
+  duplicated. The cursor only moves over weeks that were processed, so a skipped
+  week never hides a later valid week.
+- Historical and currently running periods are never rewritten.
+
+### Replacement configuration and department transfer
+
+- The old configuration keeps every period and credit. Its recurrence stops at
+  the next boundary; nothing is deleted or rewritten.
+- The replacement gets daily periods from the next calendar day and its first
+  weekly period on the **next Monday**, so it never overlaps the old week and
+  never creates a partial week.
+- Historical department attribution is preserved: old credits stay with the old
+  department.
 
 ### Uniqueness policy
 
@@ -91,40 +134,47 @@ Period creation is **lazy, deterministic and idempotent**:
 
 ## 5. Holidays and the weekly off-day
 
+The current agreed scope is recurring employee targets only:
+
+- No partial-week targets.
+- No weekly proration.
+- No weekly off-day effect on targets.
+- No holiday-based target reduction.
+- No automatic holiday adjustment.
+
+What the system still does:
+
 - `Holiday` stores one row per date (`date` is unique), with name, type
   (`GOVERNMENT` / `FACTORY`), description, creator, timestamps and cancellation.
   Cancelling keeps the row; holidays are never deleted through ordinary APIs.
-- The shared weekly off-day is a `SystemSetting` (`targets.weekly_off_day`,
-  default Friday, Python weekday `4`). It applies from the next weekly period;
-  existing periods keep an `off_weekday` snapshot.
-- Daily targets are not generated on the off-day or on a holiday.
-- A holiday that falls on the off-day is counted once: the working-day count
-  excludes the off-day first and then the holiday set, measured as unique dates.
-- Weekly periods remain Monday–Sunday regardless of off-days.
+- The shared weekly off-day setting (`targets.weekly_off_day`) and the holiday
+  calendar remain readable and manageable, and existing records are preserved.
+  They are informational: they no longer change a recurring target.
+- Daily periods are created for **every** calendar day, Friday and holidays
+  included.
 
-## 6. Weekly adjustment formula
+## 6. Weekly target formula
 
-```
-Normal Working Days = 7 − 1 (fixed weekly off-day) = 6
-Actual Working Days = Normal Working Days − unique excluded working dates
-Adjusted Weekly Target = ROUND_HALF_UP(Base Weekly Target × Actual / Normal)
-```
+A weekly period is a full Monday–Sunday period that carries the whole configured
+weekly target:
 
-Examples: `50 × 5/6 = 41.666… → 42`; `50 × 4/6 = 33.333… → 33`;
-`41.5 → 42`; `41.4 → 41`. When every working day is excluded the adjusted
-target is `0`. The calculation always starts from the original base target, so
-repeated adjustments never compound rounding error.
+- `target_count = base_target = adjusted_target = ` configured weekly target.
+- `working_days = 7` and `excluded_dates = []`.
+- An existing period is never recalculated, so a holiday added mid-week cannot
+  change a running week.
 
-### Mid-period holiday protection
+The calendar and rounding helpers in `periods.py` are retained for reading
+historical rows and for their unit tests. Legacy periods that were generated
+before this rule keep their stored `working_days`, `adjusted_target` and
+`excluded_dates` values: historical reporting is not rewritten.
 
-- A holiday known **before** the week starts adjusts the full week.
-- A holiday declared **during** the week only excludes dates that are still in
-  the future.
-- An elapsed day (including the current day) is never removed from an existing
-  weekly target; existing achievement is unchanged.
-- A cancelled **future** holiday restores its allocation. A cancelled past
-  holiday stays applied.
-- Changing the weekly off-day never recalculates the current week.
+## 6a. Timezone
+
+One business timezone, `Asia/Dhaka` (`TIME_ZONE`), and one clock for every
+decision: creation and update effective dates, period materialisation, credit
+dates and monthly reporting. All of them call `django.utils.timezone.localdate()`.
+There is no per-user timezone and no client-side date calculation; a completion
+at 00:30 Dhaka time credits the new Dhaka day.
 
 ## 7. Completion credit lifecycle
 
@@ -212,9 +262,14 @@ returns unrestricted data for a `DEPARTMENT` grant.
 | POST | `/api/v1/target-configurations/{id}/pause/` | manage | pause |
 | POST | `/api/v1/target-configurations/{id}/resume/` | manage | resume at next boundary |
 | POST | `/api/v1/target-configurations/{id}/deactivate/` | manage | permanent stop, history preserved |
+| GET | `/api/v1/target-configurations/schedule-preview/` | view | effective dates a create/update would use now |
 | GET | `/api/v1/targets/` | view | period records; materialises due periods |
-| POST | `/api/v1/targets/` | manage | legacy manual period (compatibility) |
-| PATCH | `/api/v1/targets/{id}/` | manage | legacy manual edit; generated periods are read-only |
+| GET | `/api/v1/targets/{id}/` | view | one period record |
+
+`/api/v1/targets/` is **read-only** (`get`, `head`, `options`): `POST`, `PUT`,
+`PATCH` and `DELETE` return `405` for every role, superusers included. New
+periods come only from a recurring configuration, and a correction is a credit
+reversal, never a period edit.
 | GET | `/api/v1/target-credits/` | view | credit ledger |
 | POST | `/api/v1/target-credits/{id}/reverse/` | correct | body `{ "reason": "..." }` |
 | GET/POST | `/api/v1/holidays/` | view / manage | calendar; filter by `year`, `start_date`, `end_date` |
@@ -245,20 +300,18 @@ an administrator; arbitrary historical date ranges are never reinterpreted.
 
 ## 15. Testing results
 
-Backend (`cd pms/backend && ./venv/bin/python -m pytest -q`): **392 passed**.
-The target suite alone (`apps/targets`) is **80 passed**, covering activation
-boundaries, idempotent materialisation, weekly holiday/off-day adjustment,
-mid-period protection, HALF_UP rounding, zero target, pause/resume, employee and
-department lifecycle, credits/reversal, report scoping, monthly reporting,
-holiday permissions and the Asia/Dhaka date boundary.
+Backend (`cd pms/backend && .venv/bin/python -m pytest -q`): **454 passed**.
+The target suite alone (`apps/targets`) is **142 passed**, including
+`apps/targets/test_corrective_regressions.py`, which covers the new effective
+dates, the daily-credit fix, replacement configurations, weekly update
+boundaries, legacy read-only periods, the Dhaka calendar and monthly reporting.
 
 Web (`cd pms/frontend`): `npm run typecheck` clean; `npm run build` succeeded;
-`npm test` **53 passed**; `npm run lint` 0 errors (5 pre-existing fast-refresh
-warnings).
+`npx vitest run` **61 passed**; `npm run lint` 0 errors (5 pre-existing
+fast-refresh warnings).
 
-Mobile (`cd cpmsapp`): `npm run typecheck` clean; Jest full suite 94 passed with
-one `TextField` timeout that passes in isolation (4/4). No physical Android
-device verification was performed.
+Mobile (`cd cpmsapp`): `npx tsc --noEmit` clean; `npx jest --ci` **104 passed**;
+`npm run lint` 0 errors. No physical Android device verification was performed.
 
 ## 16. Known limitations
 
@@ -271,7 +324,12 @@ device verification was performed.
   target reads and no completions generates nothing until the next request; this
   is intentional (no scheduler dependency) and the management command can
   pre-warm.
-- The legacy manual target endpoints remain for compatibility; new UI flows use
-  configurations.
+- Period records are read-only through the API and Django Admin: no POST, PUT,
+  PATCH or DELETE modifies a generated or legacy period, for any role including
+  superusers. Legacy manual rows stay readable for historical reporting.
+- Historical daily credits that were lost before the completion fix are **not**
+  back-filled. `python manage.py diagnose_missing_daily_credits` reports
+  candidate days read-only; correcting them requires an explicitly authorized,
+  audited operation.
 - Audit history is append-only at the ORM level, not protected by database
   grants.

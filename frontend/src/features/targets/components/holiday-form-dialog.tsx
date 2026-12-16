@@ -101,8 +101,8 @@ export function HolidayFormDialog({
         <DialogHeader>
           <DialogTitle>{isEdit ? "Edit holiday" : "Add holiday"}</DialogTitle>
           <DialogDescription>
-            Holidays are shared across every employee. A holiday on the weekly
-            off-day is counted only once.
+            Holidays are shared across every employee and are never deleted.
+            They do not reduce a recurring daily or weekly target.
           </DialogDescription>
         </DialogHeader>
 

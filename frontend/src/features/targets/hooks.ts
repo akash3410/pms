@@ -29,6 +29,7 @@ export const targetKeys = {
     ["targets", "configurations", "list", params] as const,
   configuration: (id: string) =>
     ["targets", "configurations", "detail", id] as const,
+  schedulePreview: ["targets", "configurations", "schedule-preview"] as const,
   holidays: ["targets", "holidays"] as const,
   holidayList: (params: HolidayListParams) =>
     ["targets", "holidays", "list", params] as const,
@@ -89,6 +90,15 @@ export function useTargetConfiguration(id: string | undefined) {
     queryKey: targetKeys.configuration(id ?? ""),
     queryFn: () => targetConfigurationsApi.get(id as string),
     enabled: Boolean(id),
+  })
+}
+
+export function useTargetSchedulePreview(enabled = true) {
+  return useQuery({
+    queryKey: targetKeys.schedulePreview,
+    queryFn: () => targetConfigurationsApi.schedulePreview(),
+    enabled,
+    staleTime: 60_000,
   })
 }
 

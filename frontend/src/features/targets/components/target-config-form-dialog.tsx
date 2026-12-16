@@ -22,9 +22,12 @@ import { Textarea } from "@/components/ui/textarea"
 import {
   useCreateTargetConfiguration,
   useTargetEmployees,
+  useTargetSchedulePreview,
   useUpdateTargetConfiguration,
 } from "@/features/targets/hooks"
+import { initialStartLines, pendingChangeLines } from "@/features/targets/schedule"
 import type { TargetConfiguration } from "@/features/targets/types"
+import { formatDate } from "@/lib/format"
 import { normalizeError } from "@/lib/api/errors"
 import type { DepartmentCode } from "@/lib/api/types"
 
@@ -50,10 +53,11 @@ type FormValues = z.infer<typeof schema>
 /**
  * Create or edit a recurring employee target configuration.
  *
- * The backend owns the effective dates: a new configuration starts on the
- * current day, while a changed daily target applies from the next day and a
- * changed weekly target from the next Monday. The dialog never writes a date
- * range, so no period can be rewritten retrospectively.
+ * The backend owns the effective dates: a new configuration starts the next
+ * day (daily) and the next Monday (weekly), while a changed daily target
+ * applies from the next day and a changed weekly target from the next Monday.
+ * The dialog never writes a date range, so no period can be rewritten
+ * retrospectively.
  */
 export function TargetConfigFormDialog({
   open,
@@ -68,7 +72,15 @@ export function TargetConfigFormDialog({
   const create = useCreateTargetConfiguration()
   const update = useUpdateTargetConfiguration(configuration?.id ?? "")
   const employees = useTargetEmployees()
+  const preview = useTargetSchedulePreview(open)
   const [formError, setFormError] = React.useState<string | null>(null)
+
+  const newDailyStart = preview.data?.new_configuration.daily_effective_from
+  const newWeeklyStart = preview.data?.new_configuration.weekly_effective_from
+  const updateDailyStart =
+    preview.data?.update_configuration.daily_effective_from
+  const updateWeeklyStart =
+    preview.data?.update_configuration.weekly_effective_from
 
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
@@ -103,7 +115,9 @@ export function TargetConfigFormDialog({
           weekly_target: values.weekly_target,
           notes: values.notes,
         })
-        toast.success("Configuration updated. Changes start at the next period.")
+        toast.success(
+          "Configuration updated. The running daily and weekly periods keep their target.",
+        )
       } else {
         await create.mutateAsync({
           employee: values.employee,
@@ -112,7 +126,11 @@ export function TargetConfigFormDialog({
           weekly_target: values.weekly_target,
           notes: values.notes,
         })
-        toast.success("Configuration created. The daily target starts today.")
+        toast.success(
+          newDailyStart
+            ? `Configuration created. The daily target starts ${formatDate(newDailyStart)}.`
+            : "Configuration created. The daily target starts on the next day.",
+        )
       }
       onOpenChange(false)
     } catch (error) {
@@ -151,10 +169,26 @@ export function TargetConfigFormDialog({
           <CalendarClock />
           <AlertDescription>
             {isEdit
-              ? "Changes take effect from the next daily period (tomorrow) and the next weekly period (next Monday). Existing periods are never rewritten."
-              : "A new configuration starts today: the daily target applies from today and the weekly target covers the rest of this week, adjusted for the days left."}
+              ? `The daily target changes from ${updateDailyStart ? formatDate(updateDailyStart) : "the next day"} and the weekly target from ${updateWeeklyStart ? formatDate(updateWeeklyStart) : "the next Monday"}. The running week keeps its current target; a weekly change made on a Monday therefore starts the following Monday. Existing periods are never rewritten.`
+              : `The daily target starts ${newDailyStart ? formatDate(newDailyStart) : "the next day"} and the weekly target starts ${newWeeklyStart ? formatDate(newWeeklyStart) : "the next Monday"}, as a full Monday–Sunday week. Nothing starts on the creation day.`}
           </AlertDescription>
         </Alert>
+
+        {isEdit && configuration ? (
+          <Alert>
+            <CalendarClock />
+            <AlertDescription>
+              <span className="block">
+                {initialStartLines(configuration).join(" · ") ||
+                  "Both target types have started."}
+              </span>
+              <span className="block">
+                {pendingChangeLines(configuration).join(" · ") ||
+                  "No scheduled change."}
+              </span>
+            </AlertDescription>
+          </Alert>
+        ) : null}
 
         <form onSubmit={onSubmit} className="space-y-4" noValidate>
           <FormField
@@ -224,7 +258,7 @@ export function TargetConfigFormDialog({
               label="Daily target"
               required
               error={form.formState.errors.daily_target?.message}
-              description="Completed orders expected per working day."
+              description="Completed orders expected on every calendar day."
             >
               <Input
                 id="config_daily"
@@ -239,7 +273,7 @@ export function TargetConfigFormDialog({
               label="Weekly target"
               required
               error={form.formState.errors.weekly_target?.message}
-              description="Base Monday–Sunday target, adjusted for holidays."
+              description="Full Monday–Sunday target. Holidays never reduce it."
             >
               <Input
                 id="config_weekly"

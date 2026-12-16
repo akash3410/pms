@@ -69,6 +69,12 @@ export interface TargetConfiguration {
   weekly_target: number
   daily_periods_from: string
   weekly_periods_from: string
+  daily_started: boolean
+  weekly_started: boolean
+  active_daily_target: number | null
+  active_weekly_target: number | null
+  pending_daily_target: number | null
+  pending_weekly_target: number | null
   next_daily_effective: string | null
   next_weekly_effective: string | null
   current_daily: TargetPeriodSummary | null
@@ -103,6 +109,19 @@ export interface TargetConfigurationListParams {
   employee?: string
   department?: DepartmentCode
   status?: TargetStatus
+}
+
+export interface TargetSchedulePreview {
+  business_date: string
+  business_weekday: string
+  new_configuration: {
+    daily_effective_from: string
+    weekly_effective_from: string
+  }
+  update_configuration: {
+    daily_effective_from: string
+    weekly_effective_from: string
+  }
 }
 
 export interface Holiday {

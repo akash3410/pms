@@ -56,10 +56,11 @@ class TargetConfiguration(TimeStampedUUIDModel):
     daily_target = models.PositiveIntegerField()
     weekly_target = models.PositiveIntegerField()
 
-    # Earliest date a period may start. Set to the creation date (weekly periods
-    # start on the Monday at the latest) and to the next boundary on resume,
-    # which is what makes "never applies to a past day" deterministic even when
-    # materialisation happens days later.
+    # Earliest date a period may start: the next calendar day for daily periods
+    # and the next Monday for weekly periods (also used on resume). Storing the
+    # boundary is what makes "never applies to a past day" and "weekly periods
+    # are complete Monday–Sunday weeks" deterministic even when materialisation
+    # happens days later.
     daily_periods_from = models.DateField()
     weekly_periods_from = models.DateField()
 

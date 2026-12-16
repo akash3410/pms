@@ -24,7 +24,6 @@ from common.exceptions import BusinessRuleError
 from .models import (
     CompletionCredit,
     EmployeeTarget,
-    Holiday,
     TargetConfiguration,
     TargetConfigurationRevision,
     TargetStatus,
@@ -32,14 +31,39 @@ from .models import (
 from .periods import (
     DEFAULT_WEEKLY_OFF_DAY,
     WEEKDAYS,
-    adjusted_weekly_target,
     next_week_start,
-    normal_working_days,
     weekly_bounds,
-    working_days_between,
 )
 
 WEEKLY_OFF_DAY_KEY = "targets.weekly_off_day"
+
+
+# --------------------------------------------------------------------------- #
+# Effective dates (single source of truth for backend and UI)
+# --------------------------------------------------------------------------- #
+def initial_effective_dates(on_date: date | None = None) -> tuple[date, date]:
+    """First ``(daily, weekly)`` effective dates of a NEW configuration.
+
+    A new configuration never starts on the day it is created: the daily target
+    starts on the next calendar day and the weekly target on the next Monday.
+    The first weekly period is therefore always a complete Monday–Sunday week,
+    never a partial or prorated one.
+    """
+    business_date = on_date or timezone.localdate()
+    return business_date + timedelta(days=1), next_week_start(business_date)
+
+
+def revision_effective_dates(on_date: date | None = None) -> tuple[date, date]:
+    """Effective ``(daily, weekly)`` dates of a change to an EXISTING
+    configuration.
+
+    Daily and weekly values change independently: a daily change starts the
+    next day, a weekly change starts the next Monday (a change made on a Monday
+    therefore applies from the following Monday). The running period always
+    keeps the value it was materialised with.
+    """
+    business_date = on_date or timezone.localdate()
+    return business_date + timedelta(days=1), next_week_start(business_date)
 
 
 # --------------------------------------------------------------------------- #
@@ -61,11 +85,11 @@ def get_weekly_off_day() -> int:
 
 
 def set_weekly_off_day(actor, weekday: int, *, request=None) -> int:
-    """Change the shared weekly off-day; applies from the next weekly period.
+    """Change the shared weekly off-day setting.
 
-    Existing periods keep their ``off_weekday`` snapshot, so a completed or
-    in-progress week is never recalculated. The weekly target for weeks that
-    start after the change is computed with the new day.
+    The setting is informational only. Recurring periods are plain calendar
+    days: neither the off-day nor a holiday reduces or removes a daily or
+    weekly target, so changing this value never rewrites a period.
     """
     try:
         weekday = int(weekday)
@@ -188,12 +212,14 @@ def create_configuration(
     notes: str = "",
     request=None,
 ) -> TargetConfiguration:
-    """Create a recurring configuration that starts on the current day.
+    """Create a recurring configuration that starts at the next boundaries.
 
-    The daily target applies to today and the weekly target applies to the rest
-    of the current week (prorated by the working days that remain). A
-    configuration never applies to a day that has already passed, so the first
-    period starts on the creation date and no earlier.
+    Nothing is created for the creation day itself: the daily target starts the
+    next calendar day and the weekly target on the next Monday, so the first
+    weekly period is always a complete Monday–Sunday week (never partial and
+    never prorated). The effective dates are stored on the configuration and on
+    its first revisions, which is what keeps materialisation deterministic even
+    when it happens days later.
     """
     employee = User.objects.select_for_update().get(pk=employee.pk)
     if not employee.is_active:
@@ -220,9 +246,7 @@ def create_configuration(
             }
         )
 
-    today = timezone.localdate()
-    daily_from = today
-    weekly_from = today
+    daily_from, weekly_from = initial_effective_dates()
 
     configuration = TargetConfiguration.objects.create(
         employee=employee,
@@ -287,14 +311,14 @@ def update_configuration(
         "weekly_target": configuration.weekly_target,
         "notes": configuration.notes,
     }
-    today = timezone.localdate()
+    daily_effective, weekly_effective = revision_effective_dates()
     effective: dict[str, str] = {}
 
     if daily_target is not None:
         if daily_target <= 0:
             raise BusinessRuleError({"daily_target": "Daily target must be positive."})
         if daily_target != configuration.daily_target:
-            effective_date = today + timedelta(days=1)
+            effective_date = daily_effective
             configuration.daily_target = daily_target
             _store_revision(
                 configuration, PeriodType.DAILY, daily_target, effective_date, actor
@@ -305,7 +329,7 @@ def update_configuration(
         if weekly_target <= 0:
             raise BusinessRuleError({"weekly_target": "Weekly target must be positive."})
         if weekly_target != configuration.weekly_target:
-            effective_date = next_week_start(today)
+            effective_date = weekly_effective
             configuration.weekly_target = weekly_target
             _store_revision(
                 configuration, PeriodType.WEEKLY, weekly_target, effective_date, actor
@@ -384,9 +408,7 @@ def resume_configuration(*, actor, configuration, request=None):
     if configuration.status == TargetStatus.ACTIVE:
         return configuration
 
-    today = timezone.localdate()
-    daily_from = today + timedelta(days=1)
-    weekly_from = next_week_start(today)
+    daily_from, weekly_from = revision_effective_dates()
 
     before = {"status": configuration.status}
     configuration.status = TargetStatus.ACTIVE
@@ -473,10 +495,6 @@ def pause_configurations_for_employee(
 # --------------------------------------------------------------------------- #
 # Period materialisation (idempotent, lazy)
 # --------------------------------------------------------------------------- #
-def _local_date(value) -> date:
-    return timezone.localtime(value).date()
-
-
 @transaction.atomic
 def materialize_configuration(
     configuration, *, through_date: date | None = None
@@ -507,11 +525,10 @@ def materialize_configuration(
 
     today = timezone.localdate()
     through = min(through_date or today, today)
-    off_weekday = get_weekly_off_day()
 
     created = {
-        "daily": _materialize_daily(configuration, through, off_weekday),
-        "weekly": _materialize_weekly(configuration, through, off_weekday),
+        "daily": _materialize_daily(configuration, through),
+        "weekly": _materialize_weekly(configuration, through),
     }
     return created
 
@@ -529,7 +546,13 @@ def materialize_all(*, through_date: date | None = None, configurations=None) ->
     return totals
 
 
-def _materialize_daily(configuration, through: date, off_weekday: int) -> int:
+def _materialize_daily(configuration, through: date) -> int:
+    """Create one period for every calendar day in the applicable range.
+
+    A daily period is a plain local calendar day. No weekday (Friday and the
+    old "weekly off-day" included) and no holiday is skipped, and nothing is
+    prorated, so a completion on any date always has a daily period to credit.
+    """
     first_revision = (
         TargetConfigurationRevision.objects.filter(
             configuration=configuration, period_type=PeriodType.DAILY
@@ -549,11 +572,6 @@ def _materialize_daily(configuration, through: date, off_weekday: int) -> int:
     if start > through:
         return 0
 
-    holidays = set(
-        Holiday.objects.filter(
-            date__range=(start, through), is_cancelled=False
-        ).values_list("date", flat=True)
-    )
     existing_days = set(
         EmployeeTarget.objects.filter(
             configuration=configuration,
@@ -561,21 +579,24 @@ def _materialize_daily(configuration, through: date, off_weekday: int) -> int:
             start_date__range=(start, through),
         ).values_list("start_date", flat=True)
     )
+    # A day already covered by a legacy manual target (or another configuration
+    # that held the same employee, department and period type) cannot be
+    # duplicated: periods never overlap.
+    blocked_days = set(
+        EmployeeTarget.objects.filter(
+            employee_id=configuration.employee_id,
+            department=configuration.department,
+            period_type=PeriodType.DAILY,
+            start_date__range=(start, through),
+        )
+        .exclude(configuration=configuration)
+        .values_list("start_date", flat=True)
+    )
 
     created = 0
     day = start
     while day <= through:
-        if (
-            day.weekday() != off_weekday
-            and day not in holidays
-            and day not in existing_days
-            and not EmployeeTarget.objects.filter(
-                employee_id=configuration.employee_id,
-                department=configuration.department,
-                period_type=PeriodType.DAILY,
-                start_date=day,
-            ).exists()
-        ):
+        if day not in existing_days and day not in blocked_days:
             revision = _revision(configuration, PeriodType.DAILY, day)
             if revision is not None:
                 try:
@@ -592,7 +613,7 @@ def _materialize_daily(configuration, through: date, off_weekday: int) -> int:
                             adjusted_target=revision.target_count,
                             working_days=1,
                             excluded_dates=[],
-                            off_weekday=off_weekday,
+                            off_weekday=None,
                             created_by=configuration.created_by,
                         )
                     created += 1
@@ -608,154 +629,71 @@ def _materialize_daily(configuration, through: date, off_weekday: int) -> int:
     return created
 
 
-def _eligible_exclusions(
-    configuration, period_start: date, week_end: date, existing, today: date
-) -> set[date]:
-    """Holiday dates that may reduce this weekly target.
+def _upsert_weekly(configuration, period_start: date, revision) -> int:
+    """Create the complete Monday–Sunday weekly period starting on ``period_start``.
 
-    Future holidays always apply. A holiday announced before the period began
-    applies to the whole period. A holiday announced during the period only
-    applies to dates still in the future; an already-elapsed day is never
-    removed. The same rule is re-applied to stored exclusions so a cancelled
-    *future* holiday restores its allocation while a cancelled past one stays
-    applied.
+    ``period_start`` is always a Monday, so every weekly period is a full week
+    carrying the whole configured weekly target: no partial week and no
+    proration. An existing period is never rewritten (history and the running
+    week are immutable), and a week already covered by a legacy target or by
+    another configuration of the same employee and department is skipped so two
+    periods can never overlap. Returns the number of periods created.
     """
-    stored: set[date] = set()
-    if existing is not None:
-        for raw in existing.excluded_dates or []:
-            try:
-                stored.add(date.fromisoformat(raw))
-            except (TypeError, ValueError):
-                continue
-
-    holidays = list(Holiday.objects.filter(date__range=(period_start, week_end)))
-    cancelled = {holiday.date for holiday in holidays if holiday.is_cancelled}
-
-    excluded: set[date] = set()
-    for day in stored:
-        if day > today and day in cancelled:
-            continue  # cancelled future holiday: restore the allocation
-        excluded.add(day)
-
-    for holiday in holidays:
-        if holiday.is_cancelled:
-            continue
-        if holiday.date > today:
-            excluded.add(holiday.date)
-        elif _local_date(holiday.created_at) < period_start:
-            excluded.add(holiday.date)
-        # Otherwise: announced during this week for an elapsed/current day.
-        # Historical protection — do not add it.
-
-    return excluded
-
-
-def _upsert_weekly(
-    configuration, period_start: date, today: date, off_weekday: int
-) -> int:
-    """Create or refresh the weekly period that begins on ``period_start``.
-
-    ``period_start`` is the Monday of the week, or the creation date when the
-    configuration started mid-week. The period always ends on that week's
-    Sunday, and a partial first week is prorated by the days it covers.
-    """
-    revision = _revision(configuration, PeriodType.WEEKLY, period_start)
-    if revision is None:
-        return 0
-
     week_end = weekly_bounds(period_start)[1]
-    existing = EmployeeTarget.objects.filter(
+    if EmployeeTarget.objects.filter(
         configuration=configuration,
         period_type=PeriodType.WEEKLY,
         start_date=period_start,
-    ).first()
-
-    if existing is None:
-        if EmployeeTarget.objects.filter(
+    ).exists():
+        return 0
+    if (
+        EmployeeTarget.objects.filter(
             employee_id=configuration.employee_id,
             department=configuration.department,
             period_type=PeriodType.WEEKLY,
             start_date__lte=week_end,
             end_date__gte=period_start,
-        ).exists():
-            # A legacy weekly target already covers this week in this
-            # department; never overlap it. Periods in another department are
-            # independent and must still be materialised.
-            return 0
-        excluded = _eligible_exclusions(
-            configuration, period_start, week_end, None, today
         )
-        base = revision.target_count
-        normal = normal_working_days(off_weekday)
-        working = working_days_between(
-            period_start, week_end, excluded, off_weekday
-        )
-        adjusted = adjusted_weekly_target(base, working, normal)
-        try:
-            with transaction.atomic():
-                EmployeeTarget.objects.create(
-                    employee_id=configuration.employee_id,
-                    configuration=configuration,
-                    department=configuration.department,
-                    period_type=PeriodType.WEEKLY,
-                    start_date=period_start,
-                    end_date=week_end,
-                    target_count=adjusted,
-                    base_target=base,
-                    adjusted_target=adjusted,
-                    working_days=working,
-                    excluded_dates=sorted(day.isoformat() for day in excluded),
-                    off_weekday=off_weekday,
-                    created_by=configuration.created_by,
-                )
-            return 1
-        except IntegrityError:
-            return 0
-
-    # Historical weeks are immutable. Only the current (or a future) week may be
-    # adjusted, and only via future/known-before-start holidays.
-    if week_end < today:
+        .exclude(configuration=configuration)
+        .exists()
+    ):
+        # A legacy weekly target covers this week in this department. Never
+        # overlap it; the next week is still materialised, so the configuration
+        # always receives its first valid full week.
         return 0
 
-    week_off = existing.off_weekday if existing.off_weekday is not None else off_weekday
-    excluded = _eligible_exclusions(
-        configuration, period_start, week_end, existing, today
-    )
-    base = existing.base_target if existing.base_target is not None else revision.target_count
-    normal = normal_working_days(week_off)
-    working = working_days_between(period_start, week_end, excluded, week_off)
-    adjusted = adjusted_weekly_target(base, working, normal)
-    serialized = sorted(day.isoformat() for day in excluded)
-
-    changed = (
-        existing.base_target != base
-        or existing.target_count != adjusted
-        or existing.adjusted_target != adjusted
-        or existing.working_days != working
-        or (existing.excluded_dates or []) != serialized
-    )
-    if changed:
-        existing.base_target = base
-        existing.target_count = adjusted
-        existing.adjusted_target = adjusted
-        existing.working_days = working
-        existing.excluded_dates = serialized
-        existing.off_weekday = week_off
-        existing.save(
-            update_fields=[
-                "base_target",
-                "target_count",
-                "adjusted_target",
-                "working_days",
-                "excluded_dates",
-                "off_weekday",
-                "updated_at",
-            ]
-        )
-    return 0
+    base = revision.target_count
+    try:
+        with transaction.atomic():
+            EmployeeTarget.objects.create(
+                employee_id=configuration.employee_id,
+                configuration=configuration,
+                department=configuration.department,
+                period_type=PeriodType.WEEKLY,
+                start_date=period_start,
+                end_date=week_end,
+                target_count=base,
+                base_target=base,
+                adjusted_target=base,
+                working_days=7,
+                excluded_dates=[],
+                off_weekday=None,
+                created_by=configuration.created_by,
+            )
+        return 1
+    except IntegrityError:
+        # A concurrent request materialised the same week first.
+        return 0
 
 
-def _materialize_weekly(configuration, through: date, off_weekday: int) -> int:
+def _materialize_weekly(configuration, through: date) -> int:
+    """Create every full Monday–Sunday week that starts within the range.
+
+    The first weekly period starts on the first Monday on or after the weekly
+    effective date, never on a mid-week day, so a configuration created on a
+    Tuesday has no weekly period for that week at all: its first week is the
+    following complete Monday–Sunday week.
+    """
     first_revision = (
         TargetConfigurationRevision.objects.filter(
             configuration=configuration, period_type=PeriodType.WEEKLY
@@ -768,36 +706,27 @@ def _materialize_weekly(configuration, through: date, off_weekday: int) -> int:
         return 0
 
     floor = max(configuration.weekly_periods_from, first_revision)
-    first_week = weekly_bounds(floor)[0]
+    first_week = floor + timedelta(days=(7 - floor.weekday()) % 7)
     current_week = weekly_bounds(through)[0]
-    if first_week > current_week:
-        return 0
-
-    def period_start(week_start: date) -> date:
-        """Monday of the week, unless the configuration started later."""
-        return max(week_start, floor)
 
     start_week = first_week
     if configuration.weekly_materialized_through:
         last_week = weekly_bounds(configuration.weekly_materialized_through)[0]
         start_week = max(start_week, last_week + timedelta(days=7))
+    if start_week > current_week:
+        return 0
 
-    today = timezone.localdate()
     created = 0
     week_start = start_week
     while week_start <= current_week:
-        created += _upsert_weekly(
-            configuration, period_start(week_start), today, off_weekday
-        )
+        revision = _revision(configuration, PeriodType.WEEKLY, week_start)
+        if revision is not None:
+            created += _upsert_weekly(configuration, week_start, revision)
         week_start += timedelta(days=7)
 
-    # Always refresh the current week: a holiday announced mid-week must reduce
-    # only its remaining working days.
-    if current_week >= first_week:
-        _upsert_weekly(
-            configuration, period_start(current_week), today, off_weekday
-        )
-
+    # The cursor only moves over weeks that were actually processed, so a week
+    # that could not be created (a legacy period already covers it) never hides
+    # a later valid week.
     TargetConfiguration.objects.filter(pk=configuration.pk).update(
         weekly_materialized_through=current_week
     )
@@ -833,32 +762,25 @@ def record_completion_credits(
     """Create deduplicated credits for a genuine department completion.
 
     One completion can contribute one credit to the employee's daily period and
-    one to the applicable weekly period. If a recurring configuration's period
-    has not been materialised yet (for example the first completion of the day
-    arrives before any read), it is materialised first. ``UNIQUE(employee,
-    order, target)`` makes the operation idempotent.
+    one to the applicable weekly period. Every active configuration of the
+    employee and department is materialised for ``credit_date`` **before** any
+    period is selected, so an existing weekly period can never hide a missing
+    daily period: the first completion of a new day always writes both credits.
+    ``UNIQUE(employee, order, target)`` makes the operation idempotent.
     """
-    targets = EmployeeTarget.objects.filter(
-        employee=employee,
-        department=department,
-        start_date__lte=credit_date,
-        end_date__gte=credit_date,
-    )
+    for configuration in TargetConfiguration.objects.filter(
+        employee=employee, department=department, status=TargetStatus.ACTIVE
+    ):
+        materialize_configuration(configuration, through_date=credit_date)
 
-    if not targets.exists():
-        configurations = TargetConfiguration.objects.filter(
-            employee=employee, department=department, status=TargetStatus.ACTIVE
-        )
-        for configuration in configurations:
-            materialize_configuration(configuration, through_date=credit_date)
-        targets = EmployeeTarget.objects.filter(
+    targets = list(
+        EmployeeTarget.objects.filter(
             employee=employee,
             department=department,
             start_date__lte=credit_date,
             end_date__gte=credit_date,
         )
-
-    targets = list(targets)
+    )
     for target in targets:
         # The ledger is only unambiguous when the period describes the same
         # employee and department and contains the completion date.

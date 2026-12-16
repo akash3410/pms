@@ -12,6 +12,7 @@ import type {
   TargetConfigurationListParams,
   TargetConfigurationUpdateInput,
   TargetListParams,
+  TargetSchedulePreview,
   TargetSettings,
 } from "./types"
 
@@ -30,8 +31,8 @@ export const targetsApi = {
 
 /**
  * Recurring target configurations. The backend decides the effective dates
- * (today / this week on creation, next day / next Monday for a change); clients
- * never calculate them.
+ * (next day / next Monday on creation, next day / next Monday for a change);
+ * clients never calculate them.
  */
 export const targetConfigurationsApi = {
   list: (params: TargetConfigurationListParams = {}) =>
@@ -41,6 +42,10 @@ export const targetConfigurationsApi = {
     ),
 
   get: (id: string) => get<TargetConfiguration>(`/target-configurations/${id}/`),
+
+  /** Effective dates the backend would use for a create or an update now. */
+  schedulePreview: () =>
+    get<TargetSchedulePreview>("/target-configurations/schedule-preview/"),
 
   create: (input: TargetConfigurationInput) =>
     post<TargetConfiguration>("/target-configurations/", input),

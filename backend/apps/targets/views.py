@@ -38,10 +38,12 @@ from .services import (
     create_configuration,
     deactivate_configuration,
     get_weekly_off_day,
+    initial_effective_dates,
     materialize_all,
     pause_configuration,
     resume_configuration,
     reverse_completion_credit,
+    revision_effective_dates,
     set_weekly_off_day,
     update_configuration,
 )
@@ -118,6 +120,7 @@ class TargetConfigurationViewSet(viewsets.ModelViewSet):
         "pause": "targets.manage_targets",
         "resume": "targets.manage_targets",
         "deactivate": "targets.manage_targets",
+        "schedule_preview": "targets.view_targets",
     }
     http_method_names = ["get", "post", "patch", "head", "options"]
     filterset_fields = ["employee", "department", "status"]
@@ -129,7 +132,7 @@ class TargetConfigurationViewSet(viewsets.ModelViewSet):
             return queryset.none()
         key = (
             "targets.view_targets"
-            if self.action in {"list", "retrieve"}
+            if self.action in {"list", "retrieve", "schedule_preview"}
             else "targets.manage_targets"
         )
         return get_access(self.request).filter_queryset(key, queryset)
@@ -203,6 +206,32 @@ class TargetConfigurationViewSet(viewsets.ModelViewSet):
                 {"detail": detail}, status=status.HTTP_400_BAD_REQUEST
             )
         return Response(TargetConfigurationSerializer(configuration).data)
+
+    @action(detail=False, methods=["get"], url_path="schedule-preview")
+    def schedule_preview(self, request):
+        """Effective dates a create or an update would get right now.
+
+        The backend owns these rules, so web and mobile display the dates the
+        server will actually use instead of calculating them in the browser or
+        on the device.
+        """
+        today = timezone.localdate()
+        new_daily, new_weekly = initial_effective_dates(today)
+        update_daily, update_weekly = revision_effective_dates(today)
+        return Response(
+            {
+                "business_date": str(today),
+                "business_weekday": WEEKDAYS[today.weekday()],
+                "new_configuration": {
+                    "daily_effective_from": str(new_daily),
+                    "weekly_effective_from": str(new_weekly),
+                },
+                "update_configuration": {
+                    "daily_effective_from": str(update_daily),
+                    "weekly_effective_from": str(update_weekly),
+                },
+            }
+        )
 
     @action(detail=True, methods=["post"])
     def pause(self, request, pk=None):
