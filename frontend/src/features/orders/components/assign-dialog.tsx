@@ -1,5 +1,6 @@
 import { AlertCircle, Loader2 } from "lucide-react"
 import * as React from "react"
+import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
 import { Alert, AlertDescription } from "@/components/ui/misc"
@@ -43,6 +44,7 @@ export function AssignDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const { t } = useTranslation()
   const options = useAssigneeOptions(department)
   const assign = useAssignOrder(order.id)
   const [employeeId, setEmployeeId] = React.useState("")
@@ -61,12 +63,16 @@ export function AssignDialog({
   const submit = async () => {
     setError(null)
     if (!employeeId) {
-      setError("Select an employee to assign.")
+      setError(t("orders:assignDialog.selectEmployeeError"))
       return
     }
     try {
       await assign.mutateAsync({ department, employee_id: employeeId })
-      toast.success(`${labelFor(department)} assignment updated.`)
+      toast.success(
+        t("orders:assignDialog.updated", {
+          department: t(`orders:assignDialog.${department === "CUTTING" ? "cuttingLabel" : "operatorLabel"}`),
+        }),
+      )
       onOpenChange(false)
     } catch (caught) {
       const apiError = normalizeError(caught)
@@ -86,11 +92,17 @@ export function AssignDialog({
     <Dialog open={open} onOpenChange={(next) => !assign.isPending && onOpenChange(next)}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Assign {labelFor(department)}</DialogTitle>
+          <DialogTitle>
+            {t("orders:assignDialog.title", {
+              department: t(`orders:assignDialog.${department === "CUTTING" ? "cuttingLabel" : "operatorLabel"}`),
+            })}
+          </DialogTitle>
           <DialogDescription>
-            Currently {current ? `${current.full_name} (${current.employee_code})` : "unassigned"}.
-            Reassignment keeps the department status and does not transfer any
-            completion credit.
+            {t("orders:assignDialog.description", {
+              current: current
+                ? `${current.full_name} (${current.employee_code})`
+                : t("orders:assignDialog.unassigned"),
+            })}
           </DialogDescription>
         </DialogHeader>
 
@@ -107,14 +119,14 @@ export function AssignDialog({
             onValueChange={setEmployeeId}
             disabled={options.isPending || options.isError}
           >
-            <SelectTrigger aria-label="Employee to assign">
+            <SelectTrigger aria-label={t("orders:assignDialog.employeeA11y")}>
               <SelectValue
                 placeholder={
                   options.isPending
-                    ? "Loading employees…"
+                    ? t("orders:assignDialog.placeholderLoading")
                     : candidates.length === 0
-                      ? "No other eligible employees"
-                      : "Select an employee"
+                      ? t("orders:assignDialog.placeholderNone")
+                      : t("orders:assignDialog.placeholderSelect")
                 }
               />
             </SelectTrigger>
@@ -132,7 +144,7 @@ export function AssignDialog({
             </p>
           ) : (
             <p className="text-xs text-muted-foreground">
-              Only active employees who belong to this department are listed.
+              {t("orders:assignDialog.eligibleHint")}
             </p>
           )}
         </div>
@@ -143,24 +155,20 @@ export function AssignDialog({
             onClick={() => onOpenChange(false)}
             disabled={assign.isPending}
           >
-            Cancel
+            {t("common:actions.cancel")}
           </Button>
           <Button onClick={() => void submit()} disabled={assign.isPending}>
             {assign.isPending ? (
               <>
                 <Loader2 className="size-4 animate-spin" />
-                Saving…
+                {t("common:actions.saving")}
               </>
             ) : (
-              "Save assignment"
+              t("orders:assignDialog.submit")
             )}
           </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
   )
-}
-
-function labelFor(department: DepartmentCode) {
-  return department === "CUTTING" ? "Cutting Man" : "Operator"
 }

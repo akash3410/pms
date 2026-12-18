@@ -1,6 +1,7 @@
 import { ClipboardList, LayoutGrid, List, Plus, RefreshCw } from "lucide-react"
 import * as React from "react"
 import { Link, useNavigate, useSearchParams } from "react-router-dom"
+import { useTranslation } from "react-i18next"
 
 import { Can } from "@/app/access"
 import {
@@ -61,8 +62,9 @@ import { cn } from "@/lib/utils"
 
 function assigneeLabel(
   person: Order["cutting_man"],
+  unassigned: string,
 ): { name: string; code: string } {
-  if (!person) return { name: "Unassigned", code: "" }
+  if (!person) return { name: unassigned, code: "" }
   return { name: person.full_name, code: person.employee_code }
 }
 
@@ -113,9 +115,10 @@ const OrderTableRow = React.memo(function OrderTableRow({
   selected: boolean
   onToggle: (id: string) => void
 }) {
+  const { t } = useTranslation()
   const navigate = useNavigate()
-  const cutting = assigneeLabel(order.cutting_man)
-  const operator = assigneeLabel(order.operator)
+  const cutting = assigneeLabel(order.cutting_man, t("common:labels.unassigned"))
+  const operator = assigneeLabel(order.operator, t("common:labels.unassigned"))
 
   return (
     <TableRow
@@ -126,7 +129,7 @@ const OrderTableRow = React.memo(function OrderTableRow({
         <SelectionCheckbox
           checked={selected}
           onCheckedChange={() => onToggle(order.id)}
-          label={`Select order ${order.order_number}`}
+          label={t("orders:selectOrder", { number: order.order_number })}
         />
       </TableCell>
       <TableCell>
@@ -161,7 +164,7 @@ const OrderTableRow = React.memo(function OrderTableRow({
           size="sm"
           onClick={() => navigate(`/orders/${order.id}`)}
         >
-          View
+          {t("orders:list.view")}
         </Button>
       </TableCell>
     </TableRow>
@@ -184,13 +187,14 @@ const OrderMobileCard = React.memo(function OrderMobileCard({
   selected: boolean
   onToggle: (id: string) => void
 }) {
+  const { t } = useTranslation()
   return (
     <li className={cn("relative", selected && "bg-primary/5")}>
       <div className="absolute top-3 left-4 z-10">
         <SelectionCheckbox
           checked={selected}
           onCheckedChange={() => onToggle(order.id)}
-          label={`Select order ${order.order_number}`}
+          label={t("orders:selectOrder", { number: order.order_number })}
         />
       </div>
       <Link
@@ -208,15 +212,15 @@ const OrderMobileCard = React.memo(function OrderMobileCard({
         </div>
         <dl className="grid grid-cols-2 gap-2 text-xs">
           <div>
-            <dt className="text-muted-foreground">Cutting</dt>
+            <dt className="text-muted-foreground">{t("common:labels.cutting")}</dt>
             <dd className="font-medium">
-              {assigneeLabel(order.cutting_man).name}
+              {assigneeLabel(order.cutting_man, t("common:labels.unassigned")).name}
             </dd>
           </div>
           <div>
-            <dt className="text-muted-foreground">Operator</dt>
+            <dt className="text-muted-foreground">{t("common:labels.operator")}</dt>
             <dd className="font-medium">
-              {assigneeLabel(order.operator).name}
+              {assigneeLabel(order.operator, t("common:labels.unassigned")).name}
             </dd>
           </div>
         </dl>
@@ -241,6 +245,7 @@ const OrderGalleryCard = React.memo(function OrderGalleryCard({
   selected: boolean
   onToggle: (id: string) => void
 }) {
+  const { t } = useTranslation()
   return (
     <li
       data-state={selected ? "selected" : undefined}
@@ -255,13 +260,17 @@ const OrderGalleryCard = React.memo(function OrderGalleryCard({
         <SelectionCheckbox
           checked={selected}
           onCheckedChange={() => onToggle(order.id)}
-          label={`Select order ${order.order_number}`}
+          label={t("orders:selectOrder", { number: order.order_number })}
         />
       </div>
-      <Link to={`/orders/${order.id}`} className="block" aria-label={`Open order ${order.order_number}`}>
+      <Link
+        to={`/orders/${order.id}`}
+        className="block"
+        aria-label={t("orders:openOrder", { number: order.order_number })}
+      >
         <AuthenticatedImage
           src={order.generated_image}
-          alt={`Order card for ${order.order_number}`}
+          alt={t("orders:orderCardA11y", { number: order.order_number })}
           wrapperClassName="aspect-[4/3] w-full rounded-none border-0 border-b border-border"
         />
         <div className="space-y-2 p-3">
@@ -271,15 +280,15 @@ const OrderGalleryCard = React.memo(function OrderGalleryCard({
           </div>
           <dl className="grid grid-cols-2 gap-2 text-xs">
             <div className="min-w-0">
-              <dt className="text-muted-foreground">Cutting</dt>
+              <dt className="text-muted-foreground">{t("common:labels.cutting")}</dt>
               <dd className="truncate font-medium">
-                {assigneeLabel(order.cutting_man).name}
+                {assigneeLabel(order.cutting_man, t("common:labels.unassigned")).name}
               </dd>
             </div>
             <div className="min-w-0">
-              <dt className="text-muted-foreground">Operator</dt>
+              <dt className="text-muted-foreground">{t("common:labels.operator")}</dt>
               <dd className="truncate font-medium">
-                {assigneeLabel(order.operator).name}
+                {assigneeLabel(order.operator, t("common:labels.unassigned")).name}
               </dd>
             </div>
           </dl>
@@ -290,6 +299,7 @@ const OrderGalleryCard = React.memo(function OrderGalleryCard({
 })
 
 export function OrdersListPage() {
+  const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const params = orderSearchParams(searchParams)
   const query = useOrders(params)
@@ -388,9 +398,9 @@ export function OrdersListPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Orders"
-        description="Every production order you can access, with its current assignments and derived status."
-        crumbs={[{ label: "Orders" }]}
+        title={t("orders:title")}
+        description={t("orders:list.description")}
+        crumbs={[{ label: t("orders:title") }]}
         actions={
           <>
             <Button
@@ -402,13 +412,13 @@ export function OrdersListPage() {
               <RefreshCw
                 className={query.isFetching ? "size-4 animate-spin" : "size-4"}
               />
-              Refresh
+              {t("common:actions.refresh")}
             </Button>
             <Can permission="orders.create_order">
               <Button asChild>
                 <Link to="/orders/new">
                   <Plus className="size-4" />
-                  New order
+                  {t("orders:list.newOrder")}
                 </Link>
               </Button>
             </Can>
@@ -421,25 +431,25 @@ export function OrdersListPage() {
           <SearchInput
             value={params.search ?? ""}
             onChange={(value) => updateParams({ search: value || undefined })}
-            placeholder="Order number, cutting man, operator…"
-            label="Search orders"
+            placeholder={t("orders:searchPlaceholder")}
+            label={t("orders:list.searchA11y")}
           />
           <FilterSelect
-            label="Filter by overall status"
-            placeholder="Overall status"
+            label={t("orders:list.filterOverallA11y")}
+            placeholder={t("orders:list.filterOverallPlaceholder")}
             value={params.overall_status}
             onChange={(value) =>
               updateParams({ overall_status: value as OverallStatus | undefined })
             }
             options={[
-              { value: "PENDING", label: "Pending" },
-              { value: "IN_PROGRESS", label: "In progress" },
-              { value: "COMPLETED", label: "Completed" },
+              { value: "PENDING", label: t("statuses:overall.PENDING") },
+              { value: "IN_PROGRESS", label: t("statuses:overall.IN_PROGRESS") },
+              { value: "COMPLETED", label: t("statuses:overall.COMPLETED") },
             ]}
           />
           <FilterSelect
-            label="Filter by cutting status"
-            placeholder="Cutting"
+            label={t("orders:list.filterCuttingA11y")}
+            placeholder={t("orders:list.filterCuttingPlaceholder")}
             value={params.cutting_status}
             onChange={(value) =>
               updateParams({
@@ -447,13 +457,13 @@ export function OrdersListPage() {
               })
             }
             options={[
-              { value: "PENDING", label: "Cutting: pending" },
-              { value: "COMPLETED", label: "Cutting: completed" },
+              { value: "PENDING", label: t("orders:list.cuttingPending") },
+              { value: "COMPLETED", label: t("orders:list.cuttingCompleted") },
             ]}
           />
           <FilterSelect
-            label="Filter by operator status"
-            placeholder="Operator"
+            label={t("orders:list.filterOperatorA11y")}
+            placeholder={t("orders:list.filterOperatorPlaceholder")}
             value={params.operator_status}
             onChange={(value) =>
               updateParams({
@@ -461,21 +471,21 @@ export function OrdersListPage() {
               })
             }
             options={[
-              { value: "PENDING", label: "Operator: pending" },
-              { value: "COMPLETED", label: "Operator: completed" },
+              { value: "PENDING", label: t("orders:list.operatorPending") },
+              { value: "COMPLETED", label: t("orders:list.operatorCompleted") },
             ]}
           />
           <ClearFiltersButton active={hasFilters} onClear={clearFilters} />
           <div
             role="group"
-            aria-label="Order view"
+            aria-label={t("orders:list.viewGroup")}
             className="flex items-center gap-1 sm:ml-auto"
           >
             <Button
               variant={view === "table" ? "secondary" : "ghost"}
               size="icon"
               aria-pressed={view === "table"}
-              aria-label="Table view"
+              aria-label={t("orders:list.tableView")}
               onClick={() => setView("table")}
             >
               <List className="size-4" />
@@ -484,7 +494,7 @@ export function OrdersListPage() {
               variant={view === "gallery" ? "secondary" : "ghost"}
               size="icon"
               aria-pressed={view === "gallery"}
-              aria-label="Gallery view"
+              aria-label={t("orders:list.galleryView")}
               onClick={() => setView("gallery")}
             >
               <LayoutGrid className="size-4" />
@@ -509,7 +519,7 @@ export function OrdersListPage() {
                   size="sm"
                   onClick={() => setBulkStatusOpen(true)}
                 >
-                  Bulk update status
+                  {t("orders:bulk.updateStatus")}
                 </Button>
               </Can>
             }
@@ -523,23 +533,23 @@ export function OrdersListPage() {
         ) : orders.length === 0 ? (
           <EmptyState
             icon={ClipboardList}
-            title={hasFilters ? "No orders match these filters" : "No orders yet"}
+            title={hasFilters ? t("orders:emptyFilteredTitle") : t("orders:emptyTitle")}
             description={
               hasFilters
-                ? "Try a different search term or clear the filters."
-                : "Create the first production order to get started."
+                ? t("orders:emptyFilteredDescription")
+                : t("orders:emptyDescription")
             }
             action={
               hasFilters ? (
                 <Button variant="outline" size="sm" onClick={clearFilters}>
-                  Clear filters
+                  {t("common:actions.clearFilters")}
                 </Button>
               ) : (
                 <Can permission="orders.create_order">
                   <Button asChild size="sm">
                     <Link to="/orders/new">
                       <Plus className="size-4" />
-                      New order
+                      {t("orders:list.newOrder")}
                     </Link>
                   </Button>
                 </Can>
@@ -571,15 +581,15 @@ export function OrdersListPage() {
                         checked={pageSelection === "all"}
                         indeterminate={pageSelection === "some"}
                         onCheckedChange={setPageSelected}
-                        label="Select all orders on this page"
+                        label={t("orders:bulk.selectPage")}
                       />
                     </TableHead>
-                    <TableHead>Order</TableHead>
-                    <TableHead>Cutting</TableHead>
-                    <TableHead>Operator</TableHead>
-                    <TableHead>Overall</TableHead>
-                    <TableHead>Created</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
+                    <TableHead>{t("orders:list.columnOrder")}</TableHead>
+                    <TableHead>{t("common:labels.cutting")}</TableHead>
+                    <TableHead>{t("common:labels.operator")}</TableHead>
+                    <TableHead>{t("common:labels.overall")}</TableHead>
+                    <TableHead>{t("orders:list.columnCreated")}</TableHead>
+                    <TableHead className="text-right">{t("orders:list.columnActions")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>

@@ -6,6 +6,7 @@
  * file is a separate download (never a ZIP), and a failure of one file never
  * aborts the rest — the caller gets the exact list of failures.
  */
+import i18n from "@/i18n"
 import { downloadMedia } from "@/lib/api/client"
 
 export interface DownloadItem {
@@ -62,7 +63,7 @@ export async function downloadAllSequential(
     } catch (error) {
       failures.push({
         filename: item.filename,
-        message: error instanceof Error ? error.message : "Download failed.",
+        message: error instanceof Error ? error.message : i18n.t("common:errors.downloadFailed"),
       })
     }
     options.onProgress?.(index + 1, items.length)

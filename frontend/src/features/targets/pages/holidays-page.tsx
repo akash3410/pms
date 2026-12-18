@@ -1,5 +1,6 @@
 import { CalendarDays, CalendarOff, Pencil, Plus, XCircle } from "lucide-react"
 import * as React from "react"
+import { useTranslation } from "react-i18next"
 import { Link } from "react-router-dom"
 import { toast } from "sonner"
 
@@ -32,20 +33,23 @@ import {
   useUpdateWeeklyOffDay,
 } from "@/features/targets/hooks"
 import type { Holiday } from "@/features/targets/types"
+import { enumLabel } from "@/i18n/labels"
 import { normalizeError } from "@/lib/api/errors"
-import { formatDate, humanize } from "@/lib/format"
+import { formatDate, formatNumber } from "@/lib/format"
 
-const WEEKDAYS = [
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-  "Sunday",
-]
+/** Backend weekday indexes: 0 = Monday … 6 = Sunday. */
+const WEEKDAY_KEYS = [
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday",
+  "sunday",
+] as const
 
 function HolidayRow({ holiday }: { holiday: Holiday }) {
+  const { t } = useTranslation()
   const [editOpen, setEditOpen] = React.useState(false)
   const cancel = useCancelHoliday()
 
@@ -59,13 +63,15 @@ function HolidayRow({ holiday }: { holiday: Holiday }) {
         ) : null}
       </TableCell>
       <TableCell>
-        <Badge variant="outline">{humanize(holiday.holiday_type)}</Badge>
+        <Badge variant="outline">
+          {enumLabel("holidayType", holiday.holiday_type)}
+        </Badge>
       </TableCell>
       <TableCell>
         {holiday.is_cancelled ? (
-          <Badge variant="neutral">Cancelled</Badge>
+          <Badge variant="neutral">{t("targets:holidays.cancelled")}</Badge>
         ) : (
-          <Badge variant="success">Active</Badge>
+          <Badge variant="success">{t("targets:holidays.active")}</Badge>
         )}
       </TableCell>
       <TableCell className="text-right">
@@ -73,7 +79,7 @@ function HolidayRow({ holiday }: { holiday: Holiday }) {
           {!holiday.is_cancelled ? (
             <div className="flex justify-end gap-1">
               <Button variant="ghost" size="sm" onClick={() => setEditOpen(true)}>
-                <Pencil className="size-3.5" /> Edit
+                <Pencil className="size-3.5" /> {t("targets:holidays.edit")}
               </Button>
               <Button
                 variant="ghost"
@@ -81,14 +87,15 @@ function HolidayRow({ holiday }: { holiday: Holiday }) {
                 className="text-destructive"
                 disabled={cancel.isPending}
                 onClick={() => {
-                  if (!window.confirm("Cancel this holiday? The record is preserved.")) return
+                  if (!window.confirm(t("targets:holidays.cancelConfirm"))) return
                   cancel.mutate(holiday.id, {
-                    onSuccess: () => toast.success("Holiday cancelled."),
+                    onSuccess: () =>
+                      toast.success(t("targets:holidays.cancelSuccess")),
                     onError: (error) => toast.error(normalizeError(error).detail),
                   })
                 }}
               >
-                <XCircle className="size-3.5" /> Cancel
+                <XCircle className="size-3.5" /> {t("targets:holidays.cancelAction")}
               </Button>
             </div>
           ) : null}
@@ -100,6 +107,7 @@ function HolidayRow({ holiday }: { holiday: Holiday }) {
 }
 
 function WeeklyOffDayCard() {
+  const { t } = useTranslation()
   const settings = useTargetSettings()
   const update = useUpdateWeeklyOffDay()
 
@@ -107,43 +115,48 @@ function WeeklyOffDayCard() {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <CalendarOff className="size-4" /> Weekly off-day
+          <CalendarOff className="size-4" /> {t("targets:holidays.weeklyOffDay")}
         </CardTitle>
         <CardDescription>
-          One shared non-working day, used for planning and display only. It
-          does not remove a target: recurring daily and weekly targets cover
-          every calendar day.
+          {t("targets:holidays.offDayDescription")}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-wrap items-end gap-3">
         <div className="space-y-1.5">
-          <p className="text-xs text-muted-foreground">Off-day</p>
+          <p className="text-xs text-muted-foreground">
+            {t("targets:holidays.offDayLabel")}
+          </p>
           <Select
             value={String(settings.data?.weekly_off_day ?? 4)}
             onValueChange={(value) => {
               update.mutate(Number(value), {
                 onSuccess: (data) =>
-                  toast.success(`Weekly off-day set to ${data.weekly_off_day_name}.`),
+                  toast.success(
+                    t("targets:holidays.offDaySuccess", {
+                      day: t(
+                        `targets:holidays.weekdays.${WEEKDAY_KEYS[data.weekly_off_day] ?? "monday"}`,
+                      ),
+                    }),
+                  ),
                 onError: (error) => toast.error(normalizeError(error).detail),
               })
             }}
             disabled={settings.isPending || update.isPending}
           >
             <SelectTrigger className="w-48">
-              <SelectValue placeholder="Loading…" />
+              <SelectValue placeholder={t("common:actions.loading")} />
             </SelectTrigger>
             <SelectContent>
-              {WEEKDAYS.map((label, index) => (
-                <SelectItem key={label} value={String(index)}>
-                  {label}
+              {WEEKDAY_KEYS.map((key, index) => (
+                <SelectItem key={key} value={String(index)}>
+                  {t(`targets:holidays.weekdays.${key}`)}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
         </div>
         <p className="text-xs text-muted-foreground">
-          A change applies from the next weekly period; the current week is not
-          recalculated.
+          {t("targets:holidays.offDayNote")}
         </p>
       </CardContent>
     </Card>
@@ -151,6 +164,7 @@ function WeeklyOffDayCard() {
 }
 
 export function HolidaysPage() {
+  const { t } = useTranslation()
   const currentYear = new Date().getFullYear()
   const [year, setYear] = React.useState(currentYear)
   const [createOpen, setCreateOpen] = React.useState(false)
@@ -160,21 +174,24 @@ export function HolidaysPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Holiday calendar"
-        description="Government and factory holidays. The calendar is a shared reference: holidays are recorded and never deleted, and they do not reduce a recurring daily or weekly target."
-        crumbs={[{ label: "Targets", to: "/targets" }, { label: "Holidays" }]}
+        title={t("targets:holidays.title")}
+        description={t("targets:holidays.description")}
+        crumbs={[
+          { label: t("targets:title"), to: "/targets" },
+          { label: t("targets:holidaysLink") },
+        ]}
         actions={
           <>
             <Button variant="outline" size="sm" asChild>
               <Link to="/targets/configurations">
                 <CalendarDays className="size-4" />
-                Configurations
+                {t("targets:holidays.configurations")}
               </Link>
             </Button>
             <Can permission="holidays.manage_holidays">
               <Button onClick={() => setCreateOpen(true)}>
                 <Plus className="size-4" />
-                Add holiday
+                {t("targets:holidays.add")}
               </Button>
             </Can>
           </>
@@ -187,13 +204,17 @@ export function HolidaysPage() {
 
       <Card className="gap-0 overflow-hidden py-0">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border p-4">
-          <p className="text-sm font-medium">{year} holidays</p>
+          <p className="text-sm font-medium">
+            {t("targets:holidays.yearTitle", {
+              year: formatNumber(year),
+            })}
+          </p>
           <div className="flex items-center gap-2">
             <Button variant="outline" size="sm" onClick={() => setYear(year - 1)}>
-              {year - 1}
+              {formatNumber(year - 1)}
             </Button>
             <Button variant="outline" size="sm" onClick={() => setYear(year + 1)}>
-              {year + 1}
+              {formatNumber(year + 1)}
             </Button>
           </div>
         </div>
@@ -205,13 +226,13 @@ export function HolidaysPage() {
         ) : rows.length === 0 ? (
           <EmptyState
             icon={CalendarDays}
-            title="No holidays for this year"
-            description="Add a holiday to record it on the shared calendar."
+            title={t("targets:holidays.emptyTitle")}
+            description={t("targets:holidays.emptyDescriptionAction")}
             action={
               <Can permission="holidays.manage_holidays">
                 <Button size="sm" onClick={() => setCreateOpen(true)}>
                   <Plus className="size-4" />
-                  Add holiday
+                  {t("targets:holidays.add")}
                 </Button>
               </Can>
             }
@@ -220,11 +241,13 @@ export function HolidaysPage() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Date</TableHead>
-                <TableHead>Holiday</TableHead>
-                <TableHead>Type</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead>{t("targets:holidays.column.date")}</TableHead>
+                <TableHead>{t("targets:holidays.column.holiday")}</TableHead>
+                <TableHead>{t("targets:holidays.column.type")}</TableHead>
+                <TableHead>{t("targets:holidays.column.status")}</TableHead>
+                <TableHead className="text-right">
+                  {t("targets:holidays.column.actions")}
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>

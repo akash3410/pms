@@ -15,6 +15,7 @@ import {
   Users,
 } from "lucide-react"
 import * as React from "react"
+import { useTranslation } from "react-i18next"
 import { Link, useNavigate, useParams } from "react-router-dom"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -69,14 +70,13 @@ import type {
   RoleAssignedUser,
   RolePermissionInput,
 } from "@/features/rbac/types"
+import { enumLabel } from "@/i18n/labels"
 import { normalizeError } from "@/lib/api/errors"
-import { formatDate, formatDateTime, humanize } from "@/lib/format"
-import { SCOPE_TYPES, type ScopeType } from "@/lib/api/types"
-
-const SCOPE_LABELS = new Map(SCOPE_TYPES.map((scope) => [scope.value, scope]))
+import { formatDate, formatDateTime, formatNumber, humanize } from "@/lib/format"
+import type { ScopeType } from "@/lib/api/types"
 
 function scopeLabel(scope: ScopeType) {
-  return SCOPE_LABELS.get(scope)?.label ?? humanize(scope)
+  return enumLabel("scope", scope)
 }
 
 /**
@@ -93,6 +93,7 @@ export function PermissionEditor({
   roleId: string
   onDirtyChange?: (dirty: boolean) => void
 }) {
+  const { t } = useTranslation()
   const catalogue = usePermissionCatalogue()
   const current = useRolePermissions(roleId)
   const mutation = useSetRolePermissions(roleId)
@@ -117,7 +118,7 @@ export function PermissionEditor({
   }, [dirty, onDirtyChange])
 
   if (catalogue.isPending || current.isPending) {
-    return <LoadingState label="Loading the permission catalogue…" />
+    return <LoadingState label={t("users:roleDetails.editor.loading")} />
   }
   if (catalogue.isError) {
     return <ErrorState error={catalogue.error} onRetry={() => void catalogue.refetch()} />
@@ -222,7 +223,7 @@ export function PermissionEditor({
     )
     try {
       await mutation.mutateAsync(permissions)
-      toast.success("Role permissions saved.")
+      toast.success(t("users:roleDetails.editor.savedToast"))
       setDirty(false)
     } catch (caught) {
       setError(normalizeError(caught).detail)
@@ -241,8 +242,8 @@ export function PermissionEditor({
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search permissions by name, key, or module…"
-            aria-label="Search permissions"
+            placeholder={t("users:roleDetails.editor.searchPlaceholder")}
+            aria-label={t("users:roleDetails.editor.searchA11y")}
             className="flex h-9 w-full rounded-md border border-input bg-background pr-3 pl-8 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/30"
           />
         </div>
@@ -255,7 +256,7 @@ export function PermissionEditor({
               onClick={() => setCollapsed(new Set())}
               disabled={collapsed.size === 0}
             >
-              Expand all
+              {t("users:roleDetails.editor.expandAll")}
             </Button>
             <Button
               variant="ghost"
@@ -263,7 +264,7 @@ export function PermissionEditor({
               onClick={() => setCollapsed(new Set(sections.map((section) => section.module)))}
               disabled={sections.every((section) => collapsed.has(section.module))}
             >
-              Collapse all
+              {t("users:roleDetails.editor.collapseAll")}
             </Button>
           </div>
           <div className="flex flex-wrap gap-1">
@@ -273,7 +274,7 @@ export function PermissionEditor({
               onClick={() => applySelection(activeCatalogue, true)}
               disabled={allSelected}
             >
-              Select all
+              {t("users:roleDetails.editor.selectAll")}
             </Button>
             <Button
               variant="outline"
@@ -281,7 +282,7 @@ export function PermissionEditor({
               onClick={() => applySelection(activeCatalogue, false)}
               disabled={selectedCount === 0}
             >
-              Clear all
+              {t("users:roleDetails.editor.clearAll")}
             </Button>
           </div>
         </div>
@@ -296,7 +297,7 @@ export function PermissionEditor({
       <div className="mt-4 space-y-3">
         {sections.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted-foreground">
-            No permissions match “{query.trim()}”.
+            {t("users:roleDetails.editor.noMatch", { query: query.trim() })}
           </p>
         ) : null}
 
@@ -323,7 +324,9 @@ export function PermissionEditor({
                     }
                     disabled={activeInModule.length === 0}
                     onCheckedChange={() => applySelection(permissions, !allInModule)}
-                    aria-label={`Select all ${humanize(module)} permissions`}
+                    aria-label={t("users:roleDetails.editor.selectModuleA11y", {
+                      module: humanize(module),
+                    })}
                   />
                   <button
                     type="button"
@@ -350,9 +353,11 @@ export function PermissionEditor({
                     className="h-7 px-2 text-xs"
                     onClick={() => applySelection(permissions, true)}
                     disabled={allInModule}
-                    aria-label={`Grant all ${humanize(module)} permissions`}
+                    aria-label={t("users:roleDetails.editor.grantModuleA11y", {
+                      module: humanize(module),
+                    })}
                   >
-                    Select all
+                    {t("users:roleDetails.editor.selectAll")}
                   </Button>
                   <Button
                     variant="ghost"
@@ -360,9 +365,11 @@ export function PermissionEditor({
                     className="h-7 px-2 text-xs"
                     onClick={() => applySelection(permissions, false)}
                     disabled={selectedInModule === 0}
-                    aria-label={`Revoke all ${humanize(module)} permissions`}
+                    aria-label={t("users:roleDetails.editor.revokeModuleA11y", {
+                      module: humanize(module),
+                    })}
                   >
-                    Clear
+                    {t("users:roleDetails.editor.clear")}
                   </Button>
                 </div>
               </div>
@@ -395,7 +402,9 @@ export function PermissionEditor({
                             </Label>
                             <p className="text-xs text-muted-foreground">
                               <code>{permission.key}</code>
-                              {!permission.is_active ? " · inactive" : ""}
+                              {!permission.is_active
+                                ? t("users:roleDetails.editor.inactiveSuffix")
+                                : ""}
                             </p>
                           </div>
                         </div>
@@ -410,9 +419,13 @@ export function PermissionEditor({
                           >
                             <SelectTrigger
                               size="sm"
-                              aria-label={`Scope for ${permission.key}`}
+                              aria-label={t("users:roleDetails.editor.scopeA11y", {
+                                key: permission.key,
+                              })}
                             >
-                              <SelectValue placeholder="Not granted" />
+                              <SelectValue
+                                placeholder={t("users:roleDetails.editor.notGranted")}
+                              />
                             </SelectTrigger>
                             <SelectContent>
                               {permission.supported_scopes.map((scope) => (
@@ -435,23 +448,25 @@ export function PermissionEditor({
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 px-3 py-2">
         <p className="text-sm text-muted-foreground">
-          {selectedCount} of {catalogue.data.length} permissions granted · Scope
-          decides <em>which records</em> a permission reaches.
+          {t("users:roleDetails.editor.grantedSummary", {
+            selected: formatNumber(selectedCount),
+            total: formatNumber(catalogue.data.length),
+          })}
         </p>
         <div className="flex gap-2">
           <Button variant="outline" size="sm" disabled={!dirty || mutation.isPending} onClick={reset}>
-            Reset
+            {t("users:roleDetails.editor.reset")}
           </Button>
           <Button size="sm" onClick={() => void save()} disabled={!dirty || mutation.isPending}>
             {mutation.isPending ? (
               <>
                 <Loader2 className="size-4 animate-spin" />
-                Saving…
+                {t("common:actions.saving")}
               </>
             ) : (
               <>
                 <Save className="size-4" />
-                Save permissions
+                {t("users:roleDetails.editor.savePermissions")}
               </>
             )}
           </Button>
@@ -460,12 +475,11 @@ export function PermissionEditor({
 
       {!dirty ? (
         <p className="mt-2 text-xs text-muted-foreground">
-          Active users are affected on their next request — permission changes are
-          never cached in the token.
+          {t("users:roleDetails.editor.savingNote")}
         </p>
       ) : (
         <p className="mt-2 text-xs font-medium text-status-pending-foreground">
-          Unsaved changes. Save to apply them.
+          {t("users:roleDetails.editor.unsaved")}
         </p>
       )}
     </div>
@@ -473,15 +487,17 @@ export function PermissionEditor({
 }
 
 function RoleHistory({ roleId }: { roleId: string }) {
+  const { t } = useTranslation()
   const query = useRoleHistory(roleId)
 
-  if (query.isPending) return <LoadingState label="Loading role history…" />
+  if (query.isPending)
+    return <LoadingState label={t("users:roleDetails.history.loading")} />;
   if (query.isError)
     return <ErrorState error={query.error} onRetry={() => void query.refetch()} />
   if (query.data.length === 0)
     return (
       <p className="p-6 text-sm text-muted-foreground">
-        No audit events recorded for this role yet.
+        {t("users:roleDetails.history.empty")}
       </p>
     )
 
@@ -492,7 +508,8 @@ function RoleHistory({ roleId }: { roleId: string }) {
           <div>
             <p className="text-sm font-medium">{humanize(event.action.replace(/\./g, " "))}</p>
             <p className="text-xs text-muted-foreground">
-              {event.actor_label || "system"} · {event.target_type}
+              {event.actor_label || t("users:roleDetails.history.system")} ·{" "}
+              {event.target_type}
             </p>
           </div>
           <span className="text-xs text-muted-foreground">
@@ -511,6 +528,7 @@ function AssignedUserRow({
   assignment: RoleAssignedUser
   canManage: boolean
 }) {
+  const { t } = useTranslation()
   const queryClient = useQueryClient()
   const revoke = useMutation({
     mutationFn: () => userAccessApi.revokeRole(assignment.user_id, assignment.id),
@@ -532,7 +550,9 @@ function AssignedUserRow({
         </TableCell>
         <TableCell>
           <Badge variant={assignment.user_is_active ? "success" : "neutral"}>
-            {assignment.user_is_active ? "Active" : "Inactive"}
+            {assignment.user_is_active
+              ? t("common:labels.active")
+              : t("common:labels.inactive")}
           </Badge>
         </TableCell>
         <TableCell className="text-sm text-muted-foreground">
@@ -545,7 +565,7 @@ function AssignedUserRow({
           {canManage ? (
             <Button variant="ghost" size="sm" onClick={() => setConfirming(true)}>
               <UserMinus className="size-4" />
-              Revoke
+              {t("users:roleDetails.assignedUserRow.revoke")}
             </Button>
           ) : null}
         </TableCell>
@@ -554,23 +574,26 @@ function AssignedUserRow({
       <ConfirmDialog
         open={confirming}
         onOpenChange={setConfirming}
-        title={`Revoke this role from ${assignment.user_label}?`}
+        title={t("users:roleDetails.assignedUserRow.revokeTitle", {
+          name: assignment.user_label,
+        })}
         destructive
-        confirmLabel="Revoke role"
+        confirmLabel={t("users:roleDetails.assignedUserRow.revokeConfirm")}
         pending={revoke.isPending}
         description={
           <>
-            <p>
-              Only this role assignment is removed. The user keeps access granted by
-              any other active role.
-            </p>
-            <p>Revocations are recorded in the audit trail and cannot be undone.</p>
+            <p>{t("users:roleDetails.assignedUserRow.revokeDescription1")}</p>
+            <p>{t("users:roleDetails.assignedUserRow.revokeDescription2")}</p>
           </>
         }
         onConfirm={async () => {
           try {
             await revoke.mutateAsync()
-            toast.success(`Role revoked from ${assignment.user_label}.`)
+            toast.success(
+              t("users:roleDetails.assignedUserRow.revokedToast", {
+                name: assignment.user_label,
+              }),
+            )
             setConfirming(false)
           } catch (error) {
             toast.error(normalizeError(error).detail)
@@ -590,6 +613,7 @@ function AssignUserDialog({
   assignedUserIds: string[]
   onClose: () => void
 }) {
+  const { t } = useTranslation()
   const directory = useEmployeeDirectory()
   const queryClient = useQueryClient()
   const [userId, setUserId] = React.useState("")
@@ -608,7 +632,7 @@ function AssignUserDialog({
     setError(null)
     try {
       await mutation.mutateAsync(userId)
-      toast.success("Role assigned.")
+      toast.success(t("users:roleDetails.assignDialog.assignedToast"))
       onClose()
     } catch (caught) {
       setError(normalizeError(caught).detail)
@@ -619,10 +643,9 @@ function AssignUserDialog({
     <Dialog open onOpenChange={(next) => !mutation.isPending && !next && onClose()}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Assign this role</DialogTitle>
+          <DialogTitle>{t("users:roleDetails.assignDialog.title")}</DialogTitle>
           <DialogDescription>
-            The user gains this role's permissions on their next request. Assigning
-            a role is additive — existing roles stay in place.
+            {t("users:roleDetails.assignDialog.description")}
           </DialogDescription>
         </DialogHeader>
 
@@ -633,13 +656,19 @@ function AssignUserDialog({
         ) : null}
 
         <div className="space-y-1.5">
-          <Label htmlFor="assign-user">Employee</Label>
+          <Label htmlFor="assign-user">
+            {t("users:roleDetails.assignDialog.employee")}
+          </Label>
           {directory.isPending ? (
-            <p className="text-sm text-muted-foreground">Loading employees…</p>
+            <p className="text-sm text-muted-foreground">
+              {t("users:roleDetails.assignDialog.loadingEmployees")}
+            </p>
           ) : (
             <Select value={userId} onValueChange={setUserId}>
               <SelectTrigger id="assign-user">
-                <SelectValue placeholder="Select an employee" />
+                <SelectValue
+                  placeholder={t("users:roleDetails.assignDialog.selectEmployee")}
+                />
               </SelectTrigger>
               <SelectContent>
                 {options.map((employee) => (
@@ -652,14 +681,14 @@ function AssignUserDialog({
           )}
           {!directory.isPending && options.length === 0 ? (
             <p className="text-xs text-muted-foreground">
-              Every active employee already holds this role.
+              {t("users:roleDetails.assignDialog.allHaveRole")}
             </p>
           ) : null}
         </div>
 
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={mutation.isPending}>
-            Cancel
+            {t("common:actions.cancel")}
           </Button>
           <Button
             onClick={() => void submit()}
@@ -668,10 +697,10 @@ function AssignUserDialog({
             {mutation.isPending ? (
               <>
                 <Loader2 className="size-4 animate-spin" />
-                Assigning…
+                {t("users:roleDetails.assignDialog.assigning")}
               </>
             ) : (
-              "Assign role"
+              t("users:roleDetails.assignDialog.assignRole")
             )}
           </Button>
         </DialogFooter>
@@ -689,12 +718,14 @@ export function AssignedUsersTab({
   assignedCount: number
   canManage: boolean
 }) {
+  const { t } = useTranslation()
   const query = useRoleUsers(roleId)
   const [assignOpen, setAssignOpen] = React.useState(false)
   const [search, setSearch] = React.useState("")
   const [status, setStatus] = React.useState<"all" | "active" | "inactive">("all")
 
-  if (query.isPending) return <LoadingState label="Loading assigned users…" />
+  if (query.isPending)
+    return <LoadingState label={t("users:roleDetails.usersTab.loading")} />;
   if (query.isError)
     return <ErrorState error={query.error} onRetry={() => void query.refetch()} />
 
@@ -715,13 +746,16 @@ export function AssignedUsersTab({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">
           {assignedCount === 0
-            ? "No users hold this role."
-            : `${assignedCount} active assignment${assignedCount === 1 ? "" : "s"}.`}
+            ? t("users:roleDetails.usersTab.none")
+            : t("users:roleDetails.usersTab.activeCount", {
+                count: assignedCount,
+                formatted: formatNumber(assignedCount),
+              })}
         </p>
         {canManage ? (
           <Button size="sm" onClick={() => setAssignOpen(true)}>
             <UserPlus className="size-4" />
-            Assign user
+            {t("users:roleDetails.usersTab.assignUser")}
           </Button>
         ) : null}
       </div>
@@ -737,8 +771,8 @@ export function AssignedUsersTab({
               type="search"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search assigned users…"
-              aria-label="Search assigned users"
+              placeholder={t("users:roleDetails.usersTab.searchPlaceholder")}
+              aria-label={t("users:roleDetails.usersTab.searchA11y")}
               className="flex h-9 w-full rounded-md border border-input bg-background pr-3 pl-8 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/30"
             />
           </div>
@@ -747,13 +781,22 @@ export function AssignedUsersTab({
               value={status}
               onValueChange={(value) => setStatus(value as "all" | "active" | "inactive")}
             >
-              <SelectTrigger size="sm" aria-label="Filter assigned users by status">
+              <SelectTrigger
+                size="sm"
+                aria-label={t("users:roleDetails.usersTab.filterA11y")}
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All statuses</SelectItem>
-                <SelectItem value="active">Active only</SelectItem>
-                <SelectItem value="inactive">Inactive only</SelectItem>
+                <SelectItem value="all">
+                  {t("users:roleDetails.usersTab.allStatuses")}
+                </SelectItem>
+                <SelectItem value="active">
+                  {t("users:roleDetails.usersTab.activeOnly")}
+                </SelectItem>
+                <SelectItem value="inactive">
+                  {t("users:roleDetails.usersTab.inactiveOnly")}
+                </SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -762,7 +805,7 @@ export function AssignedUsersTab({
 
       {rows.length > 0 && filteredRows.length === 0 ? (
         <p className="py-6 text-center text-sm text-muted-foreground">
-          No assigned users match these filters.
+          {t("users:roleDetails.usersTab.noMatch")}
         </p>
       ) : null}
 
@@ -771,12 +814,20 @@ export function AssignedUsersTab({
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>User</TableHead>
-                <TableHead className="hidden sm:table-cell">Email</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Assigned</TableHead>
-                <TableHead className="hidden md:table-cell">Assigned by</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead>{t("users:roleDetails.usersTab.column.user")}</TableHead>
+                <TableHead className="hidden sm:table-cell">
+                  {t("users:roleDetails.usersTab.column.email")}
+                </TableHead>
+                <TableHead>{t("users:roleDetails.usersTab.column.status")}</TableHead>
+                <TableHead>
+                  {t("users:roleDetails.usersTab.column.assigned")}
+                </TableHead>
+                <TableHead className="hidden md:table-cell">
+                  {t("users:roleDetails.usersTab.column.assignedBy")}
+                </TableHead>
+                <TableHead className="text-right">
+                  {t("users:roleDetails.usersTab.column.actions")}
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -814,32 +865,43 @@ function RoleSettingsTab({
   onToggleActive: () => void
   pending: boolean
 }) {
+  const { t } = useTranslation()
   return (
     <div className="grid gap-4 p-4 lg:grid-cols-2">
       <Card>
         <CardHeader>
-          <CardTitle>Identity</CardTitle>
+          <CardTitle>{t("users:roleDetails.settings.identity")}</CardTitle>
           <CardDescription>
-            The code is permanent and referenced by audit records.
+            {t("users:roleDetails.settings.identityDescription")}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 text-sm">
           <div className="flex items-center justify-between gap-3">
-            <span className="text-muted-foreground">Code</span>
+            <span className="text-muted-foreground">
+              {t("users:roleDetails.settings.code")}
+            </span>
             <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{role.code}</code>
           </div>
           <div className="flex items-center justify-between gap-3">
-            <span className="text-muted-foreground">Status</span>
+            <span className="text-muted-foreground">
+              {t("users:roleDetails.settings.status")}
+            </span>
             <Badge variant={role.is_active ? "success" : "neutral"}>
-              {role.is_active ? "Active" : "Inactive"}
+              {role.is_active
+                ? t("common:labels.active")
+                : t("common:labels.inactive")}
             </Badge>
           </div>
           <div className="flex items-center justify-between gap-3">
-            <span className="text-muted-foreground">Created</span>
+            <span className="text-muted-foreground">
+              {t("users:roleDetails.settings.created")}
+            </span>
             <span>{formatDateTime(role.created_at)}</span>
           </div>
           <div className="flex items-center justify-between gap-3">
-            <span className="text-muted-foreground">Last updated</span>
+            <span className="text-muted-foreground">
+              {t("users:roleDetails.settings.lastUpdated")}
+            </span>
             <span>{formatDateTime(role.updated_at)}</span>
           </div>
         </CardContent>
@@ -847,9 +909,9 @@ function RoleSettingsTab({
 
       <Card>
         <CardHeader>
-          <CardTitle>Lifecycle</CardTitle>
+          <CardTitle>{t("users:roleDetails.settings.lifecycle")}</CardTitle>
           <CardDescription>
-            Deactivation takes effect on the user's next request and is reversible.
+            {t("users:roleDetails.settings.lifecycleDescription")}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -858,19 +920,20 @@ function RoleSettingsTab({
               <AlertDescription>
                 <span className="inline-flex items-center gap-1.5 font-medium">
                   <Lock className="size-3.5" aria-hidden="true" />
-                  System role
+                  {t("users:roleDetails.settings.systemRole")}
                 </span>{" "}
-                System roles carry protected privileges and cannot be deleted.
+                {t("users:roleDetails.settings.systemRoleHint")}
               </AlertDescription>
             </Alert>
           ) : null}
           <p className="text-sm text-muted-foreground">
-            Deleting a role is refused while any user still holds it. Revoke the
-            assignments first, or deactivate the role instead.
+            {t("users:roleDetails.settings.deleteNote")}
           </p>
           {canManage ? (
             <Button variant="outline" size="sm" onClick={onToggleActive} disabled={pending}>
-              {role.is_active ? "Deactivate role" : "Activate role"}
+              {role.is_active
+                ? t("users:roleDetails.settings.deactivateRole")
+                : t("users:roleDetails.settings.activateRole")}
             </Button>
           ) : null}
         </CardContent>
@@ -880,6 +943,7 @@ function RoleSettingsTab({
 }
 
 export function RoleDetailsPage() {
+  const { t } = useTranslation()
   const { roleId } = useParams<{ roleId: string }>()
   const navigate = useNavigate()
   const { can } = useAccess()
@@ -914,20 +978,27 @@ export function RoleDetailsPage() {
     return () => window.removeEventListener("beforeunload", handler)
   }, [dirty])
 
-  if (!roleId) return <ErrorState error={new Error("Missing role id")} title="Invalid role link" />
-  if (query.isPending) return <LoadingState label="Loading role…" />
+  if (!roleId)
+    return (
+      <ErrorState
+        error={new Error(t("users:roleDetails.invalidLink"))}
+        title={t("users:roleDetails.invalidLink")}
+      />
+    )
+  if (query.isPending)
+    return <LoadingState label={t("users:roleDetails.loading")} />;
   if (query.isError) {
     return (
       <div className="space-y-4">
         <Button variant="ghost" size="sm" asChild>
           <Link to="/admin/roles">
             <ArrowLeft className="size-4" />
-            Back to roles
+            {t("users:roleDetails.backToRoles")}
           </Link>
         </Button>
         <ErrorState
           error={query.error}
-          title="Could not load this role"
+          title={t("users:roleDetails.loadError")}
           onRetry={() => void query.refetch()}
         />
       </div>
@@ -959,7 +1030,7 @@ export function RoleDetailsPage() {
     setError(null)
     try {
       await updateRole.mutateAsync({ name, description })
-      toast.success("Role updated.")
+      toast.success(t("users:roleDetails.updatedToast"))
       setEditing(false)
     } catch (caught) {
       setError(normalizeError(caught).detail)
@@ -970,7 +1041,12 @@ export function RoleDetailsPage() {
     try {
       await setActive.mutateAsync({ id: role.id, active: !role.is_active })
       toast.success(
-        `Role ${role.code} ${role.is_active ? "deactivated" : "activated"}.`,
+        t(
+          role.is_active
+            ? "users:roleDetails.deactivatedToast"
+            : "users:roleDetails.activatedToast",
+          { code: role.code },
+        ),
       )
     } catch (caught) {
       toast.error(normalizeError(caught).detail)
@@ -981,13 +1057,18 @@ export function RoleDetailsPage() {
     <div className="space-y-5">
       <PageHeader
         title={role.name}
-        description={role.description || "No description provided."}
-        crumbs={[{ label: "Roles" }, { label: role.code }]}
+        description={
+          role.description || t("users:roleDetails.noDescription")
+        }
+        crumbs={[
+          { label: t("users:roleDetails.roles") },
+          { label: role.code },
+        ]}
         actions={
           <>
             <Button variant="outline" size="sm" onClick={requestLeave}>
               <ArrowLeft className="size-4" />
-              Roles
+              {t("users:roleDetails.roles")}
             </Button>
             <Button
               variant="outline"
@@ -996,11 +1077,13 @@ export function RoleDetailsPage() {
               disabled={query.isFetching}
             >
               <RefreshCw className={query.isFetching ? "size-4 animate-spin" : "size-4"} />
-              Refresh
+              {t("users:roleDetails.refresh")}
             </Button>
             {canManage ? (
               <Button size="sm" onClick={() => setEditing((value) => !value)}>
-                {editing ? "Cancel edit" : "Edit details"}
+                {editing
+                  ? t("users:roleDetails.cancelEdit")
+                  : t("users:roleDetails.editDetails")}
               </Button>
             ) : null}
           </>
@@ -1010,26 +1093,35 @@ export function RoleDetailsPage() {
       <div className="flex flex-wrap items-center gap-2">
         <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{role.code}</code>
         <Badge variant={role.is_active ? "success" : "neutral"}>
-          {role.is_active ? "Active" : "Inactive"}
+          {role.is_active
+            ? t("common:labels.active")
+            : t("common:labels.inactive")}
         </Badge>
         {role.is_system ? (
           <Badge variant="info">
             <Lock aria-hidden="true" />
-            System role
+            {t("users:roleDetails.systemRole")}
           </Badge>
         ) : null}
-        <Badge variant="outline">{role.permissions.length} permissions</Badge>
         <Badge variant="outline">
-          {role.assigned_user_count} user{role.assigned_user_count === 1 ? "" : "s"}
+          {t("users:roleDetails.permissionsCount", {
+            count: formatNumber(role.permissions.length),
+          })}
+        </Badge>
+        <Badge variant="outline">
+          {t("users:roleDetails.usersCount", {
+            count: role.assigned_user_count,
+            formatted: formatNumber(role.assigned_user_count),
+          })}
         </Badge>
       </div>
 
       {editing ? (
         <Card>
           <CardHeader>
-            <CardTitle>Edit role details</CardTitle>
+            <CardTitle>{t("users:roleDetails.editTitle")}</CardTitle>
             <CardDescription>
-              The role code is permanent; only the display name and description change.
+              {t("users:roleDetails.editDescription")}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -1040,7 +1132,9 @@ export function RoleDetailsPage() {
             ) : null}
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <Label htmlFor="role-name">Name</Label>
+                <Label htmlFor="role-name">
+                  {t("users:roleDetails.name")}
+                </Label>
                 <input
                   id="role-name"
                   value={name}
@@ -1049,7 +1143,9 @@ export function RoleDetailsPage() {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="role-description">Description</Label>
+                <Label htmlFor="role-description">
+                  {t("users:roleDetails.descriptionLabel")}
+                </Label>
                 <input
                   id="role-description"
                   value={description}
@@ -1062,10 +1158,10 @@ export function RoleDetailsPage() {
               {updateRole.isPending ? (
                 <>
                   <Loader2 className="size-4 animate-spin" />
-                  Saving…
+                  {t("common:actions.saving")}
                 </>
               ) : (
-                "Save details"
+                t("users:roleDetails.saveDetails")
               )}
             </Button>
           </CardContent>
@@ -1078,20 +1174,22 @@ export function RoleDetailsPage() {
             <TabsList className="w-full sm:w-auto">
               <TabsTrigger value="permissions">
                 <ShieldCheck className="size-4" />
-                Permissions
+                {t("users:roleDetails.tabs.permissions")}
               </TabsTrigger>
               <TabsTrigger value="users">
                 <Users className="size-4" />
-                Users
-                {role.assigned_user_count > 0 ? ` (${role.assigned_user_count})` : ""}
+                {t("users:roleDetails.tabs.users")}
+                {role.assigned_user_count > 0
+                  ? ` (${formatNumber(role.assigned_user_count)})`
+                  : ""}
               </TabsTrigger>
               <TabsTrigger value="history">
                 <History className="size-4" />
-                History
+                {t("users:roleDetails.tabs.history")}
               </TabsTrigger>
               <TabsTrigger value="settings">
                 <Settings className="size-4" />
-                Settings
+                {t("users:roleDetails.tabs.settings")}
               </TabsTrigger>
             </TabsList>
           </div>
@@ -1103,8 +1201,7 @@ export function RoleDetailsPage() {
               <div className="p-4">
                 <Alert>
                   <AlertDescription>
-                    You need <code>roles.manage_roles</code> to change this role's
-                    permissions.
+                    {t("users:roleDetails.manageRequires")}
                   </AlertDescription>
                 </Alert>
                 <ul className="mt-4 divide-y divide-border rounded-lg border border-border">
@@ -1153,14 +1250,11 @@ export function RoleDetailsPage() {
       <ConfirmDialog
         open={pendingNavigation !== null}
         onOpenChange={(next) => !next && setPendingNavigation(null)}
-        title="Discard unsaved permission changes?"
+        title={t("users:roleDetails.discardTitle")}
         destructive
-        confirmLabel="Discard changes"
+        confirmLabel={t("users:roleDetails.discardConfirm")}
         description={
-          <p>
-            You have unsaved permission changes. Leaving this tab discards them and
-            reloads the saved state.
-          </p>
+          <p>{t("users:roleDetails.discardDescription")}</p>
         }
         onConfirm={discardAndContinue}
       />

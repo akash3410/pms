@@ -1,5 +1,6 @@
 import { CheckSquare, X } from "lucide-react"
 import * as React from "react"
+import { useTranslation } from "react-i18next"
 
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/misc"
@@ -70,28 +71,27 @@ export function SelectionToolbar({
   /** Contextual bulk actions; only real, implemented actions belong here. */
   actions?: React.ReactNode
 }) {
+  const { t } = useTranslation()
   const canWiden =
     mode === "ids" && pageSelection === "all" && matchingTotal > pageCount
 
   return (
     <div
       role="region"
-      aria-label="Selection"
+      aria-label={t("orders:selection.region")}
       className="flex flex-col gap-3 border-b border-border bg-primary/5 px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center"
     >
       <div className="flex min-w-0 items-center gap-2">
         <CheckSquare className="size-4 shrink-0 text-primary" aria-hidden="true" />
         <p className="text-sm font-medium tabular" aria-live="polite">
-          {formatNumber(count)} selected
+          {t("common:actions.selectedCount", { count: formatNumber(count) })}
         </p>
         <span className="truncate text-xs text-muted-foreground">
           {mode === "matching"
-            ? `All orders matching these filters${
-                excludedCount > 0
-                  ? ` · ${formatNumber(excludedCount)} excluded`
-                  : ""
-              }`
-            : "Across every page you selected"}
+            ? excludedCount > 0
+              ? t("orders:selection.allMatchingExcluded", { count: formatNumber(excludedCount) })
+              : t("orders:selection.allMatching")
+            : t("orders:selection.acrossPages")}
         </span>
       </div>
 
@@ -99,12 +99,15 @@ export function SelectionToolbar({
         {actions}
         {canWiden ? (
           <Button variant="outline" size="sm" onClick={onSelectAllMatching}>
-            Select all {formatNumber(matchingTotal)} matching orders
+            {t("orders:selection.selectAllMatching", {
+              count: matchingTotal,
+              formatted: formatNumber(matchingTotal),
+            })}
           </Button>
         ) : null}
         <Button variant="ghost" size="sm" onClick={onClear}>
           <X className="size-3.5" />
-          Clear selection
+          {t("orders:selection.clear")}
         </Button>
       </div>
     </div>

@@ -10,9 +10,13 @@ import {
 } from "lucide-react"
 import * as React from "react"
 import { Controller, useForm } from "react-hook-form"
+import { useTranslation } from "react-i18next"
 import { Link, useNavigate } from "react-router-dom"
 import { toast } from "sonner"
 import { z } from "zod"
+
+import i18n from "@/i18n"
+import { formatNumber } from "@/lib/format"
 
 import { ErrorState } from "@/components/feedback/states"
 import { PageHeader } from "@/components/layout/page-header"
@@ -56,17 +60,18 @@ const schema = z.object({
   order_number: z
     .string()
     .trim()
-    .min(1, "Order number is required.")
-    .max(
-      ORDER_NUMBER_MAX_LENGTH,
-      `Order number must be at most ${ORDER_NUMBER_MAX_LENGTH} characters.`,
-    )
-    .regex(
-      ORDER_NUMBER_PATTERN,
-      "Use letters, digits, spaces, hyphens or underscores, starting with a letter or digit.",
-    ),
-  cutting_man: z.string().uuid("Select a Cutting Man."),
-  operator: z.string().uuid("Select an Operator."),
+    .min(1, { error: () => i18n.t("validation:orderNumberRequired") })
+    .max(ORDER_NUMBER_MAX_LENGTH, {
+      error: () =>
+        i18n.t("validation:orderNumberMax", { max: ORDER_NUMBER_MAX_LENGTH }),
+    })
+    .regex(ORDER_NUMBER_PATTERN, {
+      error: () => i18n.t("validation:orderNumberPattern"),
+    }),
+  cutting_man: z
+    .string()
+    .uuid({ error: () => i18n.t("validation:selectCuttingMan") }),
+  operator: z.string().uuid({ error: () => i18n.t("validation:selectOperator") }),
 })
 
 type FormValues = z.infer<typeof schema>
@@ -123,6 +128,7 @@ function GeneratedPreview({
     ready ? { order_number: orderNumber.trim(), original_image: file, cutting_man: cuttingMan, operator } : null,
   )
   const url = preview.data
+  const { t } = useTranslation()
 
   React.useEffect(() => {
     if (!url) return
@@ -135,7 +141,7 @@ function GeneratedPreview({
         {preview.isPending && ready ? (
           <div className="flex flex-col items-center gap-1 text-xs text-muted-foreground">
             <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-            Generating preview…
+            {t("orders:createPage.generatingPreview")}
           </div>
         ) : null}
 
@@ -152,19 +158,21 @@ function GeneratedPreview({
         {url ? (
           <img
             src={url}
-            alt={`Generated preview for ${filename}`}
+            alt={t("orders:createPage.previewAlt", { filename })}
             className="h-full w-full object-contain"
           />
         ) : null}
 
         {!ready && !url ? (
           <p className="p-2 text-center text-xs text-muted-foreground">
-            Enter the order number and both assignees to preview the card.
+            {t("orders:createPage.previewHint")}
           </p>
         ) : null}
       </div>
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-medium text-muted-foreground">Generated</span>
+        <span className="text-xs font-medium text-muted-foreground">
+          {t("orders:createPage.generated")}
+        </span>
         <Button
           type="button"
           variant="ghost"
@@ -173,7 +181,7 @@ function GeneratedPreview({
           disabled={!url}
           onClick={() => url && downloadBlobUrl(url, `${filename}-generated.png`)}
         >
-          Download
+          {t("orders:createPage.download")}
         </Button>
       </div>
     </div>
@@ -181,6 +189,7 @@ function GeneratedPreview({
 }
 
 export function OrderCreatePage() {
+  const { t } = useTranslation()
   const navigate = useNavigate()
   const createBatchOrders = useCreateBatchOrders()
   const createCombinedOrder = useCreateCombinedOrder()
@@ -230,7 +239,9 @@ export function OrderCreatePage() {
         drafts.some((draft) => isSameFile(draft.file, candidate)) ||
         accepted.some((draft) => isSameFile(draft.file, candidate))
       ) {
-        errors.push(`${candidate.name} is already in this batch.`)
+        errors.push(
+          t("validation:imageAlreadyAdded", { name: candidate.name }),
+        )
         continue
       }
       if (drafts.length + accepted.length >= MAX_BATCH_IMAGES) {
@@ -247,7 +258,10 @@ export function OrderCreatePage() {
 
     if (overLimit > 0) {
       errors.push(
-        `Only ${MAX_BATCH_IMAGES} images can be uploaded at a time; ${overLimit} file(s) were not added.`,
+        t("validation:imageLimit", {
+          max: MAX_BATCH_IMAGES,
+          count: overLimit,
+        }),
       )
     }
     setFileErrors(errors)
@@ -280,8 +294,8 @@ export function OrderCreatePage() {
     if (drafts.length === 0) {
       setFileErrors([
         mode === "combined"
-          ? "Add at least one image for this order."
-          : "Add at least one order-card image.",
+          ? t("validation:combinedAtLeastOne")
+          : t("validation:separateAtLeastOne"),
       ])
       return
     }
@@ -303,7 +317,10 @@ export function OrderCreatePage() {
           operator: values.operator,
         })
         toast.success(
-          `Order ${order.order_number} created with ${drafts.length} image(s).`,
+          t("orders:createPage.toastCombinedCreated", {
+            number: order.order_number,
+            formatted: formatNumber(drafts.length),
+          }),
         )
         navigate(order.task ? `/tasks/${order.task}` : "/orders", { replace: true })
       } catch (error) {
@@ -356,8 +373,14 @@ export function OrderCreatePage() {
     if (result.failures.length === 0 && result.task) {
       toast.success(
         result.orders.length === 1 && result.orders[0]
-          ? `Order ${result.orders[0].order_number} created.`
-          : `${result.orders.length} orders created under ${result.task.task_number}.`,
+          ? t("orders:createPage.toastOrderCreated", {
+              number: result.orders[0].order_number,
+            })
+          : t("orders:createPage.toastOrdersCreated", {
+              count: result.orders.length,
+              formatted: formatNumber(result.orders.length),
+              task: result.task.task_number,
+            }),
       )
       navigate(`/tasks/${result.task.id}`, { replace: true })
       return
@@ -388,7 +411,12 @@ export function OrderCreatePage() {
     )
     if (result.orders.length > 0) {
       toast.success(
-        `${result.orders.length} of ${drafts.length} orders created under ${result.task?.task_number ?? "a new task"}.`,
+        t("orders:createPage.toastPartialCreated", {
+          formatted: formatNumber(result.orders.length),
+          total: formatNumber(drafts.length),
+          task:
+            result.task?.task_number ?? t("orders:createPage.newTask"),
+        }),
       )
     }
   })
@@ -406,24 +434,33 @@ export function OrderCreatePage() {
   const submitting = progress !== null
   const combined = mode === "combined"
   const submitLabel = combined
-    ? `Create 1 order with ${drafts.length} image${drafts.length === 1 ? "" : "s"}`
+    ? t("orders:createPage.submitCombined", {
+        count: drafts.length,
+        formatted: formatNumber(drafts.length),
+      })
     : drafts.length > 1
-      ? `Create ${drafts.length} orders`
-      : "Create order"
+      ? t("orders:createPage.submitSeparate", {
+          count: drafts.length,
+          formatted: formatNumber(drafts.length),
+        })
+      : t("orders:createPage.submitSingle")
 
   return (
     <div className="space-y-5">
       <PageHeader
-        title="New order"
+        title={t("orders:createPage.title")}
         description={
           combined
-            ? "All selected images belong to ONE order: one order number, one Cutting Man, one Operator and one production lifecycle."
-            : "Each image becomes its own order with its own order number, assignments and production lifecycle."
+            ? t("orders:createPage.combinedDescription")
+            : t("orders:createPage.separateDescription")
         }
-        crumbs={[{ label: "Orders", to: "/orders" }, { label: "New" }]}
+        crumbs={[
+          { label: t("orders:createPage.crumbOrders"), to: "/orders" },
+          { label: t("orders:createPage.crumbNew") },
+        ]}
         actions={
           <Button variant="outline" asChild>
-            <Link to="/orders">Cancel</Link>
+            <Link to="/orders">{t("orders:createPage.cancel")}</Link>
           </Button>
         }
       />
@@ -431,7 +468,7 @@ export function OrderCreatePage() {
       {optionsUnavailable ? (
         <ErrorState
           error={cuttingOptions.error ?? operatorOptions.error}
-          title="Could not load employees for assignment"
+          title={t("orders:createPage.loadEmployeesError")}
           onRetry={() => {
             void cuttingOptions.refetch()
             void operatorOptions.refetch()
@@ -443,10 +480,9 @@ export function OrderCreatePage() {
         <div className="space-y-5">
           <Card>
             <CardHeader>
-              <CardTitle>Creation mode</CardTitle>
+              <CardTitle>{t("orders:createPage.modeTitle")}</CardTitle>
               <CardDescription>
-                Both modes are supported. Separate Orders keeps the existing
-                one-image-per-order workflow.
+                {t("orders:createPage.modeDescription")}
               </CardDescription>
             </CardHeader>
             <CardContent className="grid gap-3 sm:grid-cols-2">
@@ -465,11 +501,10 @@ export function OrderCreatePage() {
                 }`}
               >
                 <span className="flex items-center gap-2 text-sm font-medium">
-                  <Images className="size-4" /> Separate Orders
+                  <Images className="size-4" /> {t("orders:createPage.modeSeparate")}
                 </span>
                 <span className="mt-1 block text-xs text-muted-foreground">
-                  N images → N orders. Each gets its own number, assignments and
-                  status history.
+                  {t("orders:createPage.modeSeparateBody")}
                 </span>
               </button>
 
@@ -489,11 +524,10 @@ export function OrderCreatePage() {
                 }`}
               >
                 <span className="flex items-center gap-2 text-sm font-medium">
-                  <Layers className="size-4" /> Single Combined Order
+                  <Layers className="size-4" /> {t("orders:createPage.modeCombined")}
                 </span>
                 <span className="mt-1 block text-xs text-muted-foreground">
-                  N images → 1 order. All images share one number, one assignment
-                  and one production lifecycle.
+                  {t("orders:createPage.modeCombinedBody")}
                 </span>
               </button>
             </CardContent>
@@ -501,11 +535,11 @@ export function OrderCreatePage() {
 
           <Card>
             <CardHeader>
-              <CardTitle>Order details</CardTitle>
+              <CardTitle>{t("orders:createPage.detailsTitle")}</CardTitle>
               <CardDescription>
                 {combined
-                  ? "One order number and one pair of assignees for every image in this order."
-                  : "The order number is the base for this batch and must be unique. With several images the first uses it as-is and the others get a numeric suffix."}
+                  ? t("orders:createPage.combinedDetailsDescription")
+                  : t("orders:createPage.separateDetailsDescription")}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -518,7 +552,7 @@ export function OrderCreatePage() {
 
               <FormField
                 id="order_number"
-                label="Order number"
+                label={t("orders:createPage.orderNumber")}
                 required
                 error={
                   form.formState.errors.order_number?.message ??
@@ -528,7 +562,7 @@ export function OrderCreatePage() {
                 <input
                   id="order_number"
                   className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/30 aria-invalid:border-destructive"
-                  placeholder="e.g. ORD-2026-0001"
+                  placeholder={t("orders:createPage.orderNumberPlaceholder")}
                   aria-invalid={Boolean(form.formState.errors.order_number)}
                   {...form.register("order_number")}
                 />
@@ -537,13 +571,13 @@ export function OrderCreatePage() {
               <FormGrid>
                 <FormField
                   id="cutting_man"
-                  label="Cutting Man"
+                  label={t("orders:createPage.cuttingMan")}
                   required
                   error={
                     form.formState.errors.cutting_man?.message ??
                     fieldErrors.cutting_man?.join(" ")
                   }
-                  description="Only active members of the Cutting department are eligible."
+                  description={t("orders:createPage.cuttingHint")}
                 >
                   <Controller
                     control={form.control}
@@ -561,10 +595,10 @@ export function OrderCreatePage() {
                           <SelectValue
                             placeholder={
                               cuttingOptions.isPending
-                                ? "Loading employees…"
+                                ? t("orders:createPage.loadingEmployees")
                                 : cuttingEmpty
-                                  ? "No eligible employees"
-                                  : "Select a Cutting Man"
+                                  ? t("orders:createPage.noEligible")
+                                  : t("orders:createPage.selectCuttingMan")
                             }
                           />
                         </SelectTrigger>
@@ -582,13 +616,13 @@ export function OrderCreatePage() {
 
                 <FormField
                   id="operator"
-                  label="Operator"
+                  label={t("orders:createPage.operator")}
                   required
                   error={
                     form.formState.errors.operator?.message ??
                     fieldErrors.operator?.join(" ")
                   }
-                  description="Only active members of the Operator department are eligible."
+                  description={t("orders:createPage.operatorHint")}
                 >
                   <Controller
                     control={form.control}
@@ -606,10 +640,10 @@ export function OrderCreatePage() {
                           <SelectValue
                             placeholder={
                               operatorOptions.isPending
-                                ? "Loading employees…"
+                                ? t("orders:createPage.loadingEmployees")
                                 : operatorEmpty
-                                  ? "No eligible employees"
-                                  : "Select an Operator"
+                                  ? t("orders:createPage.noEligible")
+                                  : t("orders:createPage.selectOperator")
                             }
                           />
                         </SelectTrigger>
@@ -631,11 +665,11 @@ export function OrderCreatePage() {
                   <AlertCircle />
                   <AlertDescription>
                     {cuttingEmpty && operatorEmpty
-                      ? "No eligible Cutting or Operator department members exist yet."
+                      ? t("orders:createPage.noCuttingOrOperator")
                       : cuttingEmpty
-                        ? "No active employees belong to the Cutting department."
-                        : "No active employees belong to the Operator department."}{" "}
-                    Assign the employee a system role and department membership first.
+                        ? t("orders:createPage.noCutting")
+                        : t("orders:createPage.noOperator")}{" "}
+                    {t("orders:createPage.assignHint")}
                   </AlertDescription>
                 </Alert>
               ) : null}
@@ -645,14 +679,18 @@ export function OrderCreatePage() {
           <Card>
             <CardHeader>
               <CardTitle>
-                {combined ? "Images for this order" : "Original order cards"}
+                {combined
+                  ? t("orders:createPage.imagesTitleCombined")
+                  : t("orders:createPage.imagesTitleSeparate")}
               </CardTitle>
               <CardDescription>
-                JPG, PNG or WebP up to 10 MB each, up to {MAX_BATCH_IMAGES} images per
-                submission.{" "}
                 {combined
-                  ? "Every image belongs to the same order and is stored untouched; the server generates a shared-numbered card for each one."
-                  : "Each image becomes a separate order and is stored untouched; the server generates a card with the assignee names for each one."}
+                  ? t("orders:createPage.imagesDescriptionCombined", {
+                      max: MAX_BATCH_IMAGES,
+                    })
+                  : t("orders:createPage.imagesDescriptionSeparate", {
+                      max: MAX_BATCH_IMAGES,
+                    })}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
@@ -667,9 +705,11 @@ export function OrderCreatePage() {
                 {drafts.length === 0 ? (
                   <div className="flex flex-col items-center gap-2 py-2 text-center">
                     <UploadCloud className="size-7 text-muted-foreground" aria-hidden="true" />
-                    <p className="text-sm font-medium">Drop the order cards here</p>
+                    <p className="text-sm font-medium">
+                      {t("orders:createPage.dropTitle")}
+                    </p>
                     <p className="text-xs text-muted-foreground">
-                      or choose one or more files from your device
+                      {t("orders:createPage.dropHint")}
                     </p>
                     <Button
                       type="button"
@@ -678,7 +718,7 @@ export function OrderCreatePage() {
                       onClick={() => inputRef.current?.click()}
                     >
                       <ImagePlus className="size-4" />
-                      Choose images
+                      {t("orders:createPage.chooseImages")}
                     </Button>
                   </div>
                 ) : (
@@ -696,12 +736,14 @@ export function OrderCreatePage() {
                                 <div className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-md border border-border bg-muted/40">
                                   <img
                                     src={previews[draft.id]}
-                                    alt={`Original preview ${index + 1}`}
+                                    alt={t("orders:createPage.originalPreviewAlt", {
+                                      index: index + 1,
+                                    })}
                                     className="h-full w-full object-contain"
                                   />
                                 </div>
                                 <span className="block text-xs font-medium text-muted-foreground">
-                                  Original
+                                  {t("orders:createPage.original")}
                                 </span>
                               </div>
                               <GeneratedPreview
@@ -715,7 +757,9 @@ export function OrderCreatePage() {
                           ) : (
                             <img
                               src={previews[draft.id]}
-                              alt={`Order card preview ${index + 1}`}
+                              alt={t("orders:createPage.cardPreviewAlt", {
+                                index: index + 1,
+                              })}
                               className="mx-auto h-32 w-full rounded bg-muted/40 object-contain"
                             />
                           )}
@@ -728,7 +772,9 @@ export function OrderCreatePage() {
                               type="button"
                               variant="ghost"
                               size="sm"
-                              aria-label={`Remove ${draft.file.name}`}
+                              aria-label={t("orders:createPage.removeFile", {
+                                filename: draft.file.name,
+                              })}
                               className="h-6 px-1.5"
                               onClick={() => removeDraft(draft.id)}
                             >
@@ -739,7 +785,7 @@ export function OrderCreatePage() {
                           {!combined ? (
                             <div className="space-y-1">
                               <Label htmlFor={`draft-number-${draft.id}`} className="text-xs">
-                                Order number
+                                {t("orders:createPage.orderNumber")}
                               </Label>
                               <input
                                 id={`draft-number-${draft.id}`}
@@ -774,11 +820,9 @@ export function OrderCreatePage() {
                             </div>
                           ) : (
                             <p className="text-xs text-muted-foreground">
-                              Shares order number{" "}
-                              <span className="font-medium text-foreground">
-                                {baseNumber.trim() || "—"}
-                              </span>{" "}
-                              and the same assignments.
+                              {t("orders:createPage.sharesNumber", {
+                                number: baseNumber.trim() || "—",
+                              })}
                             </p>
                           )}
                         </div>
@@ -789,7 +833,7 @@ export function OrderCreatePage() {
 
                 <div className={drafts.length === 0 ? "mt-3" : undefined}>
                   <Label htmlFor="original_image" className="sr-only">
-                    Original order images
+                    {t("orders:createPage.originalImagesLabel")}
                   </Label>
                   <input
                     ref={inputRef}
@@ -820,8 +864,7 @@ export function OrderCreatePage() {
                   <AlertCircle />
                   <AlertDescription>
                     <p className="font-medium">
-                      These orders were not created. Fix the issues below and create
-                      them again.
+                      {t("orders:createPage.notCreatedTitle")}
                     </p>
                     <ul className="mt-1 list-disc space-y-1 pl-4">
                       {failures.map((failure) => (
@@ -839,57 +882,46 @@ export function OrderCreatePage() {
 
         <Card className="h-fit">
           <CardHeader>
-            <CardTitle>What happens next</CardTitle>
+            <CardTitle>{t("orders:createPage.nextTitle")}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3 text-sm text-muted-foreground">
             <ul className="list-disc space-y-2 pl-4">
               {combined ? (
                 <>
                   <li>
-                    <strong className="text-foreground">One order</strong> is created
-                    for all {drafts.length || 0} image(s). It counts once in production,
-                    targets, employee performance and reports.
+                    <strong className="text-foreground">
+                      {t("orders:createPage.oneOrder")}
+                    </strong>{" "}
+                    {t("orders:createPage.oneOrderBody", {
+                      count: drafts.length || 0,
+                      formatted: formatNumber(drafts.length || 0),
+                    })}
                   </li>
-                  <li>
-                    Every image shares the same order number and assignments, and gets
-                    its own generated card showing the order number, Cutting Man and
-                    Operator.
-                  </li>
-                  <li>
-                    Each generated image can be downloaded on its own, or all together
-                    from the order page.
-                  </li>
+                  <li>{t("orders:createPage.nextCombinedShare")}</li>
+                  <li>{t("orders:createPage.nextCombinedDownload")}</li>
                 </>
               ) : (
                 <>
-                  <li>
-                    Each image creates its own order, numbered from the order number
-                    you entered. The batch is not all-or-nothing: images that succeed
-                    are kept and only the failures stay on this form.
-                  </li>
-                  <li>Both departments start as Pending and the overall status is Pending.</li>
-                  <li>
-                    An order-card image with the assignee names is generated from the
-                    original — the original is never modified.
-                  </li>
+                  <li>{t("orders:createPage.nextSeparateEach")}</li>
+                  <li>{t("orders:createPage.nextSeparatePending")}</li>
+                  <li>{t("orders:createPage.nextSeparateGenerated")}</li>
                 </>
               )}
-              <li>
-                Two immutable assignment-history records are written for the initial
-                assignment.
-              </li>
-              <li>
-                Reassigning later preserves completion credit with the employee who did
-                the work.
-              </li>
+              <li>{t("orders:createPage.nextHistory")}</li>
+              <li>{t("orders:createPage.nextReassign")}</li>
             </ul>
             <Button type="submit" className="w-full" disabled={submitting}>
               {submitting ? (
                 <>
                   <Loader2 className="size-4 animate-spin" />
                   {combined
-                    ? "Creating combined order…"
-                    : `Creating ${Math.min(progress.done + 1, progress.total)} of ${progress.total}…`}
+                    ? t("orders:createPage.creatingCombined")
+                    : t("orders:createPage.creatingProgress", {
+                        done: formatNumber(
+                          Math.min(progress.done + 1, progress.total),
+                        ),
+                        total: formatNumber(progress.total),
+                      })}
                 </>
               ) : (
                 submitLabel

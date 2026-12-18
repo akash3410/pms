@@ -13,6 +13,7 @@ import {
   ServerCrash,
 } from "lucide-react"
 import * as React from "react"
+import { useTranslation } from "react-i18next"
 
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/misc"
@@ -20,12 +21,13 @@ import { normalizeError } from "@/lib/api/errors"
 import { cn } from "@/lib/utils"
 
 export function LoadingState({
-  label = "Loading…",
+  label,
   className,
 }: {
   label?: string
   className?: string
 }) {
+  const { t } = useTranslation()
   return (
     <div
       role="status"
@@ -36,7 +38,7 @@ export function LoadingState({
       )}
     >
       <Loader2 className="size-5 animate-spin" aria-hidden="true" />
-      <span>{label}</span>
+      <span>{label ?? t("common:actions.loading")}</span>
     </div>
   )
 }
@@ -70,7 +72,7 @@ export function CardSkeleton({ className }: { className?: string }) {
 }
 
 export function EmptyState({
-  title = "Nothing here yet",
+  title,
   description,
   icon: Icon = Inbox,
   action,
@@ -82,6 +84,7 @@ export function EmptyState({
   action?: React.ReactNode
   className?: string
 }) {
+  const { t } = useTranslation()
   return (
     <div
       className={cn(
@@ -93,7 +96,7 @@ export function EmptyState({
         <Icon className="size-5 text-muted-foreground" aria-hidden="true" />
       </div>
       <div className="space-y-1">
-        <p className="text-sm font-medium">{title}</p>
+        <p className="text-sm font-medium">{title ?? t("common:states.nothingHere")}</p>
         {description ? (
           <p className="mx-auto max-w-sm text-sm text-muted-foreground">
             {description}
@@ -106,12 +109,13 @@ export function EmptyState({
 }
 
 export function PermissionDeniedState({
-  description = "Your account does not have the permission required to view this screen.",
+  description,
   className,
 }: {
   description?: string
   className?: string
 }) {
+  const { t } = useTranslation()
   return (
     <div
       className={cn(
@@ -123,9 +127,9 @@ export function PermissionDeniedState({
         <Lock className="size-5 text-muted-foreground" aria-hidden="true" />
       </div>
       <div className="space-y-1">
-        <p className="text-sm font-medium">Access denied</p>
+        <p className="text-sm font-medium">{t("common:states.accessDenied")}</p>
         <p className="mx-auto max-w-md text-sm text-muted-foreground">
-          {description}
+          {description ?? t("common:states.permissionDeniedDefault")}
         </p>
       </div>
     </div>
@@ -135,7 +139,7 @@ export function PermissionDeniedState({
 export function ErrorState({
   error,
   onRetry,
-  title = "We couldn't load this data",
+  title,
   className,
 }: {
   error: unknown
@@ -143,6 +147,7 @@ export function ErrorState({
   title?: string
   className?: string
 }) {
+  const { t } = useTranslation()
   const apiError = normalizeError(error)
 
   if (apiError.isForbidden) {
@@ -165,7 +170,7 @@ export function ErrorState({
         <Icon className="size-5 text-destructive" aria-hidden="true" />
       </div>
       <div className="space-y-1">
-        <p className="text-sm font-medium">{title}</p>
+        <p className="text-sm font-medium">{title ?? t("common:states.errorTitle")}</p>
         <p className="mx-auto max-w-md text-sm text-muted-foreground">
           {apiError.detail}
         </p>
@@ -173,7 +178,7 @@ export function ErrorState({
       {onRetry ? (
         <Button variant="outline" size="sm" onClick={onRetry}>
           <RefreshCw className="size-4" />
-          Try again
+          {t("common:actions.tryAgain")}
         </Button>
       ) : null}
     </div>

@@ -1,4 +1,5 @@
 import * as React from "react"
+import { useTranslation } from "react-i18next"
 import {
   History,
   ImageIcon,
@@ -45,6 +46,7 @@ import {
 import { SelectionCheckbox } from "@/features/orders/components/selection-toolbar"
 import { StatusUpdateDialog } from "@/features/orders/components/status-dialog"
 import { useSession } from "@/features/auth/session"
+import { enumLabel } from "@/i18n/labels"
 import { formatDate, formatNumber } from "@/lib/format"
 import { useTask } from "@/features/orders/hooks"
 import {
@@ -91,6 +93,7 @@ function paginate<T>(items: T[], page: number, pageSize: number) {
 }
 
 export function TaskDetailsPage() {
+  const { t } = useTranslation()
   const { taskId } = useParams<{ taskId: string }>()
   const { can, hasScope } = useAccess()
   const { user } = useSession()
@@ -154,11 +157,11 @@ export function TaskDetailsPage() {
   }
 
   if (isLoading) {
-    return <LoadingState label="Loading task details…" />
+    return <LoadingState label={t("orders:taskDetails.loading")} />
   }
 
   if (isError || !data) {
-    return <p>Task not found.</p>
+    return <p>{t("orders:taskDetails.notFound")}</p>
   }
 
   const task = data
@@ -236,13 +239,25 @@ export function TaskDetailsPage() {
 
   const tabs = [
     can("orders.view_assignments")
-      ? { value: "assignments", label: "Assignments", icon: History }
+      ? {
+          value: "assignments",
+          label: t("orders:taskDetails.tabs.assignments"),
+          icon: History,
+        }
       : null,
     can("orders.view_history")
-      ? { value: "history", label: "Status history", icon: ListChecks }
+      ? {
+          value: "history",
+          label: t("orders:taskDetails.tabs.history"),
+          icon: ListChecks,
+        }
       : null,
     can("orders.view_notes")
-      ? { value: "notes", label: "Notes", icon: StickyNote }
+      ? {
+          value: "notes",
+          label: t("orders:taskDetails.tabs.notes"),
+          icon: StickyNote,
+        }
       : null,
   ].filter(Boolean) as { value: string; label: string; icon: typeof History }[]
 
@@ -256,48 +271,60 @@ export function TaskDetailsPage() {
 
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <p className="text-sm text-muted-foreground">Creation Mode</p>
-          <p>{task.creation_mode === "separate" ? "Separate Orders" : task.creation_mode === "combined" ? "Combined Order" : "Single Image"}</p>
-        </div>
-        <div>
-          <p className="text-sm text-muted-foreground">Total Orders</p>
-          <p>{task.order_count}</p>
-        </div>
-        <div>
-          <p className="text-sm text-muted-foreground">Total Images</p>
-          <p>{task.total_images}</p>
-        </div>
-        <div>
-          <p className="text-sm text-muted-foreground">Status</p>
-          <p>
-            {task.aggregate_status === "COMPLETED"
-              ? "Completed"
-              : task.aggregate_status === "IN_PROGRESS"
-                ? "In Progress"
-                : "Pending"}
+          <p className="text-sm text-muted-foreground">
+            {t("orders:taskDetails.creationMode")}
           </p>
+          <p>
+            {task.creation_mode === "separate"
+              ? t("orders:taskList.modeSeparate")
+              : task.creation_mode === "combined"
+                ? t("orders:taskList.modeCombined")
+                : t("orders:taskList.modeSingle")}
+          </p>
+        </div>
+        <div>
+          <p className="text-sm text-muted-foreground">
+            {t("orders:taskDetails.totalOrders")}
+          </p>
+          <p>{formatNumber(task.order_count)}</p>
+        </div>
+        <div>
+          <p className="text-sm text-muted-foreground">
+            {t("orders:taskDetails.totalImages")}
+          </p>
+          <p>{formatNumber(task.total_images)}</p>
+        </div>
+        <div>
+          <p className="text-sm text-muted-foreground">
+            {t("orders:taskDetails.status")}
+          </p>
+          <p>{enumLabel("overall", task.aggregate_status)}</p>
         </div>
       </div>
 
       <div className="mt-4">
-        <p className="text-sm text-muted-foreground">Created</p>
+        <p className="text-sm text-muted-foreground">
+          {t("orders:taskDetails.created")}
+        </p>
         <p>{formatDate(task.created_at)}</p>
       </div>
 
       <p className="text-sm text-muted-foreground">
-        Created by{" "}
-        <strong>{task.created_by?.full_name || "Unknown"}</strong>
+        {t("orders:taskDetails.createdBy")}{" "}
+        <strong>
+          {task.created_by?.full_name || t("orders:taskDetails.unknown")}
+        </strong>
       </p>
 
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <ImageIcon className="size-4 text-muted-foreground" />
-            Task images
-            <Badge variant="outline">{totalImages}</Badge>
+            {t("orders:taskDetails.imagesTitle")}
+            <Badge variant="outline">{formatNumber(totalImages)}</Badge>
           </CardTitle>
           <CardDescription>
-            Every image belonging to this Task, shown original next to generated.
+            {t("orders:taskDetails.imagesDescription")}
           </CardDescription>
           <CardAction>
             <DownloadAllButton items={generatedDownloads} />
@@ -306,7 +333,7 @@ export function TaskDetailsPage() {
         <CardContent className="space-y-4">
           {totalImages === 0 ? (
             <p className="text-sm text-muted-foreground">
-              This Task has no images.
+              {t("orders:taskDetails.noImages")}
             </p>
           ) : (
             imageOrderSlice.rows.map((order) => {
@@ -325,7 +352,10 @@ export function TaskDetailsPage() {
                       {order.order_number}
                     </Link>
                     <span className="text-xs text-muted-foreground">
-                      {images.length} image{images.length !== 1 ? "s" : ""}
+                      {t("orders:taskDetails.imageCount", {
+                        count: images.length,
+                        formatted: formatNumber(images.length),
+                      })}
                     </span>
                   </div>
 
@@ -333,18 +363,25 @@ export function TaskDetailsPage() {
                     {images.map((image) => (
                       <div key={image.id} className="space-y-2">
                         <p className="truncate text-xs font-medium text-muted-foreground">
-                          Image {image.position + 1}
+                          {t("orders:taskDetails.imageLabel", {
+                            index: formatNumber(image.position + 1),
+                          })}
                           {image.original_filename ? ` · ${image.original_filename}` : ""}
                         </p>
                         <div className="grid grid-cols-2 gap-2">
                           <div className="space-y-1">
                             <AuthenticatedImage
                               src={image.original_image}
-                              alt={`Original image ${image.position + 1} for ${order.order_number}`}
+                              alt={t("orders:taskDetails.originalAlt", {
+                                index: formatNumber(image.position + 1),
+                                number: order.order_number,
+                              })}
                               wrapperClassName="aspect-[4/3] w-full"
                             />
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs text-muted-foreground">Original</span>
+                              <span className="text-xs text-muted-foreground">
+                                {t("orders:taskDetails.original")}
+                              </span>
                               <DownloadImageButton
                                 src={image.original_image}
                                 baseName={`${order.order_number}-${image.position + 1}-original`}
@@ -354,11 +391,16 @@ export function TaskDetailsPage() {
                           <div className="space-y-1">
                             <AuthenticatedImage
                               src={image.generated_image}
-                              alt={`Generated image ${image.position + 1} for ${order.order_number}`}
+                              alt={t("orders:taskDetails.generatedAlt", {
+                                index: formatNumber(image.position + 1),
+                                number: order.order_number,
+                              })}
                               wrapperClassName="aspect-[4/3] w-full"
                             />
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs text-muted-foreground">Generated</span>
+                              <span className="text-xs text-muted-foreground">
+                                {t("orders:taskDetails.generated")}
+                              </span>
                               <DownloadImageButton
                                 src={image.generated_image}
                                 baseName={`${order.order_number}-${image.position + 1}-generated`}
@@ -391,16 +433,15 @@ export function TaskDetailsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Assignments &amp; department status</CardTitle>
+          <CardTitle>{t("orders:taskDetails.assignmentsTitle")}</CardTitle>
           <CardDescription>
-            Every order in this Task keeps its own assignees and department
-            statuses; they advance independently.
+            {t("orders:taskDetails.assignmentsDescription")}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           {orders.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              This Task has no orders.
+              {t("orders:taskDetails.noOrders")}
             </p>
           ) : (
             <>
@@ -411,17 +452,20 @@ export function TaskDetailsPage() {
                       checked={pageSelection === "all"}
                       indeterminate={pageSelection === "some"}
                       onCheckedChange={setPageSelected}
-                      label="Select all orders on this page"
+                      label={t("orders:taskDetails.selectAllOnPageA11y")}
                     />
                     <span className="text-sm font-medium">
-                      Select all on this page
+                      {t("orders:taskDetails.selectAllOnPage")}
                     </span>
                   </div>
                   <p
                     className="text-sm text-muted-foreground tabular"
                     aria-live="polite"
                   >
-                    {formatNumber(selectedOrderIds.size)} selected
+                    {t("orders:taskDetails.selectedCount", {
+                      count: selectedOrderIds.size,
+                      formatted: formatNumber(selectedOrderIds.size),
+                    })}
                   </p>
                   <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
                     {canAssign ? (
@@ -431,7 +475,7 @@ export function TaskDetailsPage() {
                         disabled={selectedOrderIds.size === 0}
                         onClick={() => setBulkAssignOpen(true)}
                       >
-                        Bulk assign
+                        {t("orders:taskDetails.bulkAssign")}
                       </Button>
                     ) : null}
                     {canUpdateStatus ? (
@@ -440,7 +484,7 @@ export function TaskDetailsPage() {
                         disabled={selectedOrderIds.size === 0}
                         onClick={() => setBulkStatusOpen(true)}
                       >
-                        Bulk update status
+                        {t("orders:taskDetails.bulkUpdateStatus")}
                       </Button>
                     ) : null}
                     {selectedOrderIds.size > 0 ? (
@@ -449,7 +493,7 @@ export function TaskDetailsPage() {
                         size="sm"
                         onClick={() => setSelectedOrderIds(new Set())}
                       >
-                        Clear
+                        {t("orders:taskDetails.clear")}
                       </Button>
                     ) : null}
                   </div>
@@ -472,7 +516,9 @@ export function TaskDetailsPage() {
                             onCheckedChange={() =>
                               toggleOrderSelection(order.id)
                             }
-                            label={`Select order ${order.order_number}`}
+                            label={t("orders:taskDetails.selectedOrder", {
+                              number: order.order_number,
+                            })}
                           />
                         ) : null}
                         <Link
@@ -510,7 +556,9 @@ export function TaskDetailsPage() {
                             </div>
                             <div>
                               <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                                {department === "CUTTING" ? "Cutting Man" : "Operator"}
+                                {department === "CUTTING"
+                                  ? t("orders:taskDetails.cuttingMan")
+                                  : t("orders:taskDetails.operator")}
                               </p>
                               {person ? (
                                 <div className="space-y-0.5">
@@ -521,7 +569,7 @@ export function TaskDetailsPage() {
                                 </div>
                               ) : (
                                 <span className="text-sm text-muted-foreground">
-                                  Unassigned
+                                  {t("orders:taskDetails.unassigned")}
                                 </span>
                               )}
                             </div>
@@ -538,7 +586,9 @@ export function TaskDetailsPage() {
                                 }
                               >
                                 <UserRoundCog className="size-4" />
-                                {person ? "Reassign" : "Assign"}
+                                {person
+                                  ? t("orders:taskDetails.reassign")
+                                  : t("orders:taskDetails.assign")}
                               </Button>
                             ) : null}
                             {canActOnDepartment && person ? (
@@ -548,7 +598,7 @@ export function TaskDetailsPage() {
                                   setStatusTarget({ order, department })
                                 }
                               >
-                                Update status
+                                {t("orders:taskDetails.updateStatus")}
                               </Button>
                             ) : null}
                           </div>
@@ -560,9 +610,7 @@ export function TaskDetailsPage() {
                     {!canAssign && departments.length === 0 ? (
                       <Alert>
                         <AlertDescription>
-                          You have read-only access to this order. Status changes
-                          and reassignment are restricted to the assigned employee
-                          and administrators.
+                          {t("orders:taskDetails.readOnly")}
                         </AlertDescription>
                       </Alert>
                     ) : null}
@@ -605,7 +653,10 @@ export function TaskDetailsPage() {
                     value={selectedOrder.id}
                     onValueChange={setSelectedOrderId}
                   >
-                    <SelectTrigger size="sm" aria-label="Order for activity history">
+                    <SelectTrigger
+                      size="sm"
+                      aria-label={t("orders:taskDetails.orderForHistory")}
+                    >
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -639,9 +690,10 @@ export function TaskDetailsPage() {
           <CardContent className="py-8">
             <Alert>
               <AlertDescription>
-                You do not have permission to view assignment history, status
-                history or notes for this Task.
-                {canViewNotes ? "" : " Ask an administrator for read access if you need it."}
+                {t("orders:taskDetails.noTabAccess")}
+                {canViewNotes
+                  ? ""
+                  : ` ${t("orders:taskDetails.noTabAccessHint")}`}
               </AlertDescription>
             </Alert>
           </CardContent>
@@ -650,11 +702,14 @@ export function TaskDetailsPage() {
 
       {generatedDownloads.length > 0 ? (
         <p className="text-sm text-muted-foreground">
-          {generatedDownloads.length} generated image{generatedDownloads.length !== 1 ? "s" : ""} available for download.
+          {t("orders:taskDetails.generatedAvailable", {
+            count: generatedDownloads.length,
+            formatted: formatNumber(generatedDownloads.length),
+          })}
         </p>
       ) : (
         <p className="text-sm text-muted-foreground">
-          No generated images found for this Task.
+          {t("orders:taskDetails.noGenerated")}
         </p>
       )}
 
@@ -700,7 +755,7 @@ export function TaskDetailsPage() {
         className="mt-3"
       >
         <a href="/tasks">
-          Go back to Task List
+          {t("orders:taskDetails.backToList")}
         </a>
       </Button>
     </div>

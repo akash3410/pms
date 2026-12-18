@@ -1,0 +1,51 @@
+{
+  "title": "রিপোর্ট",
+  "productionTargets": "উৎপাদন লক্ষ্যমাত্রা",
+  "productionTargetsDescription": "কর্মীভিত্তিক লক্ষ্যমাত্রা এবং সেগুলোর বিপরীতে অর্জিত সমাপ্তি ক্রেডিট।",
+  "productionTargetsA11y": "উৎপাদন লক্ষ্যমাত্রা খুলুন",
+  "note": "প্রধান পরিসংখ্যান ড্যাশবোর্ডে আছে। আরও রিপোর্ট স্ক্রিন পরবর্তী ধাপে আসবে।",
+  "description": "সক্রিয় অর্ডার, দায়িত্ব বণ্টন ও লক্ষ্যমাত্রা থেকে সার্ভারে গণনা করা সমষ্টিগত পরিসংখ্যান।",
+  "tab": {
+    "production": "উৎপাদন",
+    "employees": "কর্মীর কর্মদক্ষতা",
+    "targets": "লক্ষ্যমাত্রা"
+  },
+  "production": {
+    "loading": "উৎপাদন রিপোর্ট লোড হচ্ছে…",
+    "totalOrders": "মোট অর্ডার",
+    "completedOrders": "সম্পন্ন অর্ডার",
+    "completionRate": "সম্পন্নের হার",
+    "chartTitle": "বিভাগ অনুসারে স্ট্যাটাস বিতরণ",
+    "chartDescription": "উৎপাদন রেকর্ড থেকে গণনা করা, ব্রাউজারে অনুমিত নয়।",
+    "cutting": "কাটিং",
+    "operator": "অপারেটর"
+  },
+  "employees": {
+    "emptyTitle": "কর্মীর কোনো কার্যক্রম নেই",
+    "emptyDescription": "দায়িত্ব বণ্টন তৈরি হলেই কর্মীর কর্মদক্ষতা দেখা যাবে।",
+    "column": {
+      "employee": "কর্মী",
+      "cuttingAssigned": "কাটিং বণ্টিত",
+      "operatorAssigned": "অপারেটর বণ্টিত",
+      "completionCredits": "সম্পন্নতার কৃতিত্ব"
+    },
+    "noRoles": "কোনো ভূমিকা নেই",
+    "inactiveSuffix": " · নিষ্ক্রিয়"
+  },
+  "pagination": {
+    "showing": "দেখানো হচ্ছে {{from}}–{{to}}"
+  },
+  "targets": {
+    "emptyTitle": "রিপোর্টের জন্য কোনো লক্ষ্যমাত্রা নেই",
+    "emptyDescription": "অর্জনের তথ্য দেখতে কর্মীর লক্ষ্যমাত্রা তৈরি করুন।",
+    "column": {
+      "department": "বিভাগ",
+      "period": "কাল",
+      "target": "লক্ষ্যমাত্রা",
+      "achieved": "অর্জিত",
+      "achievement": "অর্জন"
+    },
+    "adjustedFrom": "{{value}} থেকে সমন্বিত",
+    "over": "+{{value}} অতিরিক্ত"
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "title": "Reports",
+  "productionTargets": "Production targets",
+  "productionTargetsDescription": "Per-employee targets and the completion credits earned against them.",
+  "productionTargetsA11y": "Open production targets",
+  "note": "Headline statistics are on the dashboard. Further report screens arrive in a later phase.",
+  "description": "Aggregate figures computed server-side from live orders, assignments and targets.",
+  "tab": {
+    "production": "Production",
+    "employees": "Employee performance",
+    "targets": "Targets"
+  },
+  "production": {
+    "loading": "Loading production report…",
+    "totalOrders": "Total orders",
+    "completedOrders": "Completed orders",
+    "completionRate": "Completion rate",
+    "chartTitle": "Status distribution by department",
+    "chartDescription": "Counted from production records, not derived in the browser.",
+    "cutting": "Cutting",
+    "operator": "Operator"
+  },
+  "employees": {
+    "emptyTitle": "No employee activity",
+    "emptyDescription": "Employee performance appears once assignments exist.",
+    "column": {
+      "employee": "Employee",
+      "cuttingAssigned": "Cutting assigned",
+      "operatorAssigned": "Operator assigned",
+      "completionCredits": "Completion credits"
+    },
+    "noRoles": "no roles",
+    "inactiveSuffix": " · inactive"
+  },
+  "pagination": {
+    "showing": "Showing {{from}}–{{to}}"
+  },
+  "targets": {
+    "emptyTitle": "No targets to report",
+    "emptyDescription": "Create employee targets to see achievement data here.",
+    "column": {
+      "department": "Department",
+      "period": "Period",
+      "target": "Target",
+      "achieved": "Achieved",
+      "achievement": "Achievement"
+    },
+    "adjustedFrom": "adjusted from {{value}}",
+    "over": "+{{value}} over"
+  }
+}

@@ -1,4 +1,5 @@
 import { Link, useSearchParams } from "react-router-dom"
+import { useTranslation } from "react-i18next"
 import { Eye, Layers } from "lucide-react"
 
 import { useAccess } from "@/app/access"
@@ -22,13 +23,14 @@ import { formatDate } from "@/lib/format"
 
 const PAGE_SIZES = [10, 20, 50, 100]
 
-const MODE_LABELS: Record<string, string> = {
-  separate: "Separate Orders",
-  combined: "Combined Order",
-  single: "Single Image",
+const MODE_LABEL_KEYS: Record<string, string> = {
+  separate: "orders:taskList.modeSeparate",
+  combined: "orders:taskList.modeCombined",
+  single: "orders:taskList.modeSingle",
 }
 
 export function TaskListPage() {
+  const { t } = useTranslation()
   const { can } = useAccess()
   const [searchParams, setSearchParams] = useSearchParams()
 
@@ -78,9 +80,9 @@ export function TaskListPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Tasks"
-        description="Each submission creates exactly one Task grouping the orders it produced."
-        crumbs={[{ label: "Tasks" }]}
+        title={t("orders:taskList.title")}
+        description={t("orders:taskList.description")}
+        crumbs={[{ label: t("orders:taskList.crumb") }]}
       />
 
       <Card className="gap-0 overflow-hidden py-0">
@@ -88,24 +90,24 @@ export function TaskListPage() {
           <SearchInput
             value={search}
             onChange={(value) => updateParams({ search: value || undefined })}
-            placeholder="Task number or order number…"
-            label="Search tasks"
+            placeholder={t("orders:taskList.searchPlaceholder")}
+            label={t("orders:taskList.searchLabel")}
           />
           <FilterSelect
-            label="Filter by creation mode"
-            placeholder="Creation mode"
+            label={t("orders:taskList.modeFilterA11y")}
+            placeholder={t("orders:taskList.modePlaceholder")}
             value={creationMode}
             onChange={(value) => updateParams({ creation_mode: value })}
-            allLabel="All modes"
+            allLabel={t("orders:taskList.allModes")}
             options={[
-              { value: "separate", label: "Separate Orders" },
-              { value: "combined", label: "Combined Order" },
-              { value: "single", label: "Single Image" },
+              { value: "separate", label: t("orders:taskList.modeSeparate") },
+              { value: "combined", label: t("orders:taskList.modeCombined") },
+              { value: "single", label: t("orders:taskList.modeSingle") },
             ]}
           />
           {hasFilters ? (
             <Button variant="ghost" size="sm" onClick={clearFilters}>
-              Clear
+              {t("common:actions.clear")}
             </Button>
           ) : null}
         </Toolbar>
@@ -117,16 +119,18 @@ export function TaskListPage() {
         ) : tasks.length === 0 ? (
           <EmptyState
             icon={Layers}
-            title={hasFilters ? "No tasks match these filters" : "No tasks yet"}
+            title={
+              hasFilters ? t("orders:taskList.emptyFilteredTitle") : t("orders:taskList.emptyTitle")
+            }
             description={
               hasFilters
-                ? "Try a different search term or clear the filters."
-                : "Tasks are created automatically when orders are submitted."
+                ? t("orders:taskList.emptyFilteredDescription")
+                : t("orders:taskList.emptyDescription")
             }
             action={
               hasFilters ? (
                 <Button variant="outline" size="sm" onClick={clearFilters}>
-                  Clear filters
+                  {t("common:actions.clearFilters")}
                 </Button>
               ) : undefined
             }
@@ -135,13 +139,13 @@ export function TaskListPage() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Task #</TableHead>
-                <TableHead>Mode</TableHead>
-                <TableHead>Orders</TableHead>
-                <TableHead>Images</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Created</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead>{t("orders:taskList.columnTaskNumber")}</TableHead>
+                <TableHead>{t("orders:taskList.columnMode")}</TableHead>
+                <TableHead>{t("orders:taskList.columnOrders")}</TableHead>
+                <TableHead>{t("orders:taskList.columnImages")}</TableHead>
+                <TableHead>{t("orders:taskList.columnStatus")}</TableHead>
+                <TableHead>{t("orders:taskList.columnCreated")}</TableHead>
+                <TableHead className="text-right">{t("orders:taskList.columnActions")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -156,7 +160,10 @@ export function TaskListPage() {
                     </Link>
                   </TableCell>
                   <TableCell className="text-sm text-muted-foreground">
-                    {MODE_LABELS[task.creation_mode] ?? task.creation_mode}
+                    {(() => {
+                      const modeKey = MODE_LABEL_KEYS[task.creation_mode]
+                      return modeKey ? t(modeKey) : task.creation_mode
+                    })()}
                   </TableCell>
                   <TableCell className="tabular">{task.order_count}</TableCell>
                   <TableCell className="tabular">{task.total_images}</TableCell>
@@ -170,7 +177,7 @@ export function TaskListPage() {
                     <Button variant="ghost" size="sm" asChild>
                       <Link to={`/tasks/${task.id}`}>
                         <Eye className="size-4" />
-                        View
+                        {t("orders:taskList.view")}
                       </Link>
                     </Button>
                   </TableCell>

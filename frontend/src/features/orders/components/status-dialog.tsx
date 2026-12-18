@@ -1,5 +1,6 @@
 import { AlertCircle, Loader2 } from "lucide-react"
 import * as React from "react"
+import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
 import { Alert, AlertDescription } from "@/components/ui/misc"
@@ -46,6 +47,7 @@ export function StatusUpdateDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const { t } = useTranslation()
   const mutation = useUpdateOrderStatus(order.id)
   const { hasScope } = useAccess()
   const current =
@@ -66,11 +68,11 @@ export function StatusUpdateDialog({
   const blockedReason = adminScope
     ? null
     : department === "OPERATOR" && cuttingPending && status === "COMPLETED"
-      ? "Cutting is still pending for this order. Operator status can only be completed after cutting is completed."
+      ? t("orders:statusDialog.operatorBlocked")
       : department === "CUTTING" &&
           order.operator_status === "COMPLETED" &&
           status === "PENDING"
-        ? "The operator has already completed this order, so cutting status cannot be set back to pending."
+        ? t("orders:statusDialog.cuttingBlocked")
         : null
 
   React.useEffect(() => {
@@ -90,10 +92,13 @@ export function StatusUpdateDialog({
         ...(note.trim() ? { note: note.trim() } : {}),
       })
       if (status === current) {
-        toast.info("Status unchanged — the request was a no-op.")
+        toast.info(t("orders:statusDialog.unchanged"))
       } else {
         toast.success(
-          `${department === "CUTTING" ? "Cutting" : "Operator"} status set to ${status.toLowerCase()}.`,
+          t("orders:statusDialog.success", {
+            department: t(`statuses:department.${department}`),
+            status: t(`statuses:production.${status}`),
+          }),
         )
       }
       onOpenChange(false)
@@ -108,11 +113,15 @@ export function StatusUpdateDialog({
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>
-            Update {department === "CUTTING" ? "cutting" : "operator"} status
+            {department === "CUTTING"
+              ? t("orders:statusDialog.cuttingTitle")
+              : t("orders:statusDialog.operatorTitle")}
           </DialogTitle>
           <DialogDescription>
-            Order {order.order_number}. Current status: {current.toLowerCase()}.
-            The overall order status is recalculated by the server.
+            {t("orders:statusDialog.description", {
+              number: order.order_number,
+              status: t(`statuses:production.${current}`),
+            })}
           </DialogDescription>
         </DialogHeader>
 
@@ -132,7 +141,7 @@ export function StatusUpdateDialog({
 
         <div className="space-y-4">
           <div className="space-y-1.5">
-            <Label htmlFor="status">New status</Label>
+            <Label htmlFor="status">{t("orders:statusDialog.newStatus")}</Label>
             <Select
               value={status}
               onValueChange={(value) => setStatus(value as ProductionStatus)}
@@ -141,23 +150,22 @@ export function StatusUpdateDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="PENDING">Pending</SelectItem>
-                <SelectItem value="COMPLETED">Completed</SelectItem>
+                <SelectItem value="PENDING">{t("statuses:production.PENDING")}</SelectItem>
+                <SelectItem value="COMPLETED">{t("statuses:production.COMPLETED")}</SelectItem>
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">
-              Completing this department credits the employee currently assigned
-              to it, once per target period.
+              {t("orders:statusDialog.creditsHint")}
             </p>
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="note">Note (optional)</Label>
+            <Label htmlFor="note">{t("orders:statusDialog.noteLabel")}</Label>
             <Textarea
               id="note"
               value={note}
               onChange={(event) => setNote(event.target.value)}
-              placeholder="Add context for the status history…"
+              placeholder={t("orders:statusDialog.notePlaceholder")}
               maxLength={1000}
             />
           </div>
@@ -169,7 +177,7 @@ export function StatusUpdateDialog({
             onClick={() => onOpenChange(false)}
             disabled={mutation.isPending}
           >
-            Cancel
+            {t("common:actions.cancel")}
           </Button>
           <Button
             onClick={() => void submit()}
@@ -178,10 +186,10 @@ export function StatusUpdateDialog({
             {mutation.isPending ? (
               <>
                 <Loader2 className="size-4 animate-spin" />
-                Saving…
+                {t("common:actions.saving")}
               </>
             ) : (
-              "Update status"
+              t("orders:statusDialog.submit")
             )}
           </Button>
         </DialogFooter>

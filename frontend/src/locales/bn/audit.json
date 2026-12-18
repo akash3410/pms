@@ -1,0 +1,36 @@
+{
+  "title": "অডিট লগ",
+  "description": "শুধু সংযোজনযোগ্য নিরাপত্তা ট্রেইল। এই ইন্টারফেস থেকে সারি কখনো সম্পাদনা বা মুছে ফেলা যায় না।",
+  "searchPlaceholder": "কার্যক্রম, লক্ষ্য, সম্পাদক বা অনুরোধ আইডি…",
+  "searchLabel": "অডিট লগ অনুসন্ধান",
+  "exactActionPlaceholder": "সঠিক কার্যক্রম",
+  "filterActionA11y": "সঠিক কার্যক্রম অনুসারে ফিল্টার",
+  "targetTypePlaceholder": "লক্ষ্যের ধরন",
+  "filterTargetA11y": "লক্ষ্যের ধরন অনুসারে ফিল্টার",
+  "sortLabel": "ক্রম",
+  "newestFirst": "নতুন আগে",
+  "oldestFirst": "পুরোনো আগে",
+  "quickFilters": "দ্রুত ফিল্টার:",
+  "emptyTitle": "কোনো অডিট ইভেন্ট নেই",
+  "emptyDescription": "কাজ সম্পন্ন হলেই ইভেন্ট এখানে দেখা যায়।",
+  "column": {
+    "when": "সময়",
+    "action": "কার্যক্রম",
+    "actor": "সম্পাদক",
+    "target": "লক্ষ্য",
+    "details": "বিবরণ"
+  },
+  "view": "দেখুন",
+  "system": "সিস্টেম",
+  "detail": {
+    "noData": "কোনো তথ্য নেই",
+    "actionLabel": "কার্যক্রম",
+    "targetLabel": "লক্ষ্য",
+    "actorLabel": "সম্পাদক",
+    "requestId": "অনুরোধ আইডি",
+    "before": "পূর্বে",
+    "after": "পরে",
+    "metadata": "মেটাডেটা",
+    "immutableNote": "অডিট রেকর্ড অপরিবর্তনীয়; API কোনো সম্পাদনা বা মুছে ফেলার রুট দেয় না।"
+  }
+}

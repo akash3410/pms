@@ -1,0 +1,122 @@
+{
+  "title": "Dashboard",
+  "greeting": "Welcome back, {{name}}",
+  "greetingFallback": "Welcome back, there",
+  "loadingStatistics": "Loading statistics…",
+  "errorTitle": "Could not load dashboard statistics",
+  "dateRange": "Date range",
+  "dateRangeLabel": "Date range: {{label}}",
+  "ranges": {
+    "today": "Today",
+    "7d": "Last 7 Days",
+    "15d": "Last 15 Days",
+    "30d": "Last 30 Days"
+  },
+  "personal": {
+    "description": "Your workspace — only the areas your role allows are shown here.",
+    "noPermissions": "No operational permissions are assigned to your account yet. Ask an administrator to assign a role; you can still review your profile.",
+    "links": {
+      "myWork": "My work",
+      "myWorkDescription": "Orders assigned to you and their production status.",
+      "orders": "Orders",
+      "ordersDescription": "Browse the orders your role allows you to see.",
+      "targets": "Targets",
+      "targetsDescription": "Track targets and the completion credits you have earned.",
+      "profile": "My profile",
+      "profileDescription": "Review your account details and change your password."
+    }
+  },
+  "kpi": {
+    "groups": {
+      "primary": "Primary KPIs",
+      "production": "Production overview",
+      "performance": "Performance"
+    },
+    "labels": {
+      "totalOrders": "Total orders",
+      "pendingOrders": "Pending orders",
+      "completedOrders": "Completed orders",
+      "productionStaff": "Production staff",
+      "cuttingPending": "Cutting pending",
+      "cuttingCompleted": "Cutting completed",
+      "sweepingPending": "Sweeping pending",
+      "sweepingCompleted": "Sweeping completed",
+      "completedToday": "Completed today",
+      "completionRate": "Completion rate"
+    },
+    "loadingProduction": "Loading production report…",
+    "productionUnavailable": "Production report unavailable"
+  },
+  "employee": {
+    "sectionTitle": "Employee-wise order performance",
+    "pickerTitle": "Employee",
+    "pickerLabel": "Employee: {{name}}",
+    "noEmployees": "No employees",
+    "emptyOptions": "No production employees in your scope.",
+    "assigned": "Assigned",
+    "completed": "Completed",
+    "pending": "Pending",
+    "loading": "Loading employee performance…",
+    "error": "Employee performance is unavailable right now.",
+    "empty": "No employee performance data available for your scope."
+  },
+  "recentOrders": {
+    "title": "Recent orders",
+    "viewAll": "View all",
+    "loading": "Loading recent orders…",
+    "error": "Recent orders are unavailable right now.",
+    "empty": "No orders yet."
+  },
+  "weeklyTargets": {
+    "title": "Targets",
+    "loading": "Loading targets…",
+    "daily": "Daily targets",
+    "weekly": "Weekly targets",
+    "monthly": "Monthly targets",
+    "selectedRange": "Selected range",
+    "thisRange": "this range",
+    "inRange": "{{achieved}} / {{target}} in {{range}} ({{percent}}%)",
+    "wholePeriod": "Whole period: {{achieved}} / {{target}} ({{percent}}%)",
+    "periodProgress": "{{achieved}} / {{target}} ({{percent}}%)"
+  },
+  "quickActions": {
+    "title": "Quick actions",
+    "myWork": "My work",
+    "orders": "Orders",
+    "targets": "Targets",
+    "profile": "My profile"
+  },
+  "web": {
+    "welcome": "Welcome back, {{name}}",
+    "description": "Live production overview computed from the current database state.",
+    "refresh": "Refresh",
+    "totalOrders": "Total orders",
+    "pendingCount": "{{count}} pending",
+    "completedToday": "Completed today",
+    "completedTodayHint": "Orders finished on all departments today",
+    "activeStaff": "Active production staff",
+    "activeStaffHint": "Active members of production departments",
+    "completionRate": "Completion rate",
+    "completionRateHint": "Share of all orders fully completed",
+    "targetsConfigured": "Targets configured",
+    "completionCredits": "Completion credits",
+    "completionCreditsHint": "One credit per department completion",
+    "ordersByStatus": "Orders by status",
+    "ordersByStatusDescription": "Overall order status across the whole system.",
+    "employeesByDepartment": "Employees by department",
+    "employeesByDepartmentDescription": "Live department memberships of active accounts.",
+    "employeesByRole": "Employees by role",
+    "employeesByRoleDescription": "Active holders of each RBAC role.",
+    "noOrdersRecorded": "No orders recorded",
+    "noOrdersRecordedDescription": "Charts appear once orders exist.",
+    "noDepartmentMemberships": "No department memberships",
+    "noDepartmentMembershipsDescription": "Assign employees to a department to see this chart.",
+    "noRoleAssignments": "No role assignments",
+    "noRoleAssignmentsDescription": "Assign roles to employees to see this breakdown.",
+    "noOrdersYet": "No orders yet",
+    "noOrdersYetDescription": "Create an order to start production tracking.",
+    "completionUnavailable": "Completion rate is unavailable: {{message}}",
+    "employeesSeries": "Employees",
+    "refreshAccessTitle": "Access refreshed from the server."
+  }
+}

@@ -1,5 +1,6 @@
 import { Loader2, Save, Settings } from "lucide-react"
 import * as React from "react"
+import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
 import { Can, useAccess } from "@/app/access"
@@ -29,6 +30,7 @@ import {
 import { normalizeError } from "@/lib/api/errors"
 
 export function SystemSettingsPage() {
+  const { t } = useTranslation()
   const { isSuperuser } = useAccess()
   const query = useSystemSettings(true)
   const update = useUpdateSystemSettings()
@@ -45,14 +47,14 @@ export function SystemSettingsPage() {
     setDirty(false)
   }, [query.data])
 
-  if (query.isPending) return <LoadingState label="Loading system settings…" />
+  if (query.isPending) return <LoadingState label={t("settings:system.loading")} />
   if (query.isError) {
     return (
       <div className="space-y-4">
-        <PageHeader title="System settings" crumbs={[{ label: "System settings" }]} />
+        <PageHeader title={t("settings:system.title")} crumbs={[{ label: t("navigation:breadcrumbs.systemSettings") }]} />
         <ErrorState
           error={query.error}
-          title="Could not load system settings"
+          title={t("settings:system.errorTitle")}
           onRetry={() => void query.refetch()}
         />
       </div>
@@ -71,7 +73,7 @@ export function SystemSettingsPage() {
         invitation_expiry_hours: parsedHours,
         require_email_verification: requireVerification,
       })
-      toast.success("System settings saved.")
+      toast.success(t("settings:system.savedToast"))
       setDirty(false)
     } catch (caught) {
       setError(normalizeError(caught).detail)
@@ -81,28 +83,27 @@ export function SystemSettingsPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="System settings"
-        description="Installation-wide policy. These endpoints accept no role grant — only a superuser can reach them."
-        crumbs={[{ label: "System settings" }]}
+        title={t("settings:system.title")}
+        description={t("settings:system.description")}
+        crumbs={[{ label: t("navigation:breadcrumbs.systemSettings") }]}
         actions={
-          isSuperuser ? <Badge variant="info">Superuser</Badge> : null
+          isSuperuser ? <Badge variant="info">{t("common:labels.superuser")}</Badge> : null
         }
       />
 
       <Alert>
         <Settings />
         <AlertDescription>
-          Values are stored server-side and audited. Changing the invitation lifetime
-          never affects invitations that were already sent.
+          {t("settings:system.info")}
         </AlertDescription>
       </Alert>
 
       <Can permission="system.manage_settings">
         <Card>
           <CardHeader>
-            <CardTitle>Access policy</CardTitle>
+            <CardTitle>{t("settings:system.accessPolicy")}</CardTitle>
             <CardDescription>
-              Applies to every new account and invitation created from now on.
+              {t("settings:system.accessPolicyDescription")}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
@@ -114,7 +115,7 @@ export function SystemSettingsPage() {
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <Label htmlFor="system-expiry">Invitation lifetime (hours)</Label>
+                <Label htmlFor="system-expiry">{t("settings:system.invitationLifetime")}</Label>
                 <Input
                   id="system-expiry"
                   type="number"
@@ -128,12 +129,12 @@ export function SystemSettingsPage() {
                   aria-invalid={!hoursValid}
                 />
                 <p className="text-xs text-muted-foreground">
-                  Between 1 and {max} hours ({Math.round(max / 24)} days).
+                  {t("settings:system.invitationLifetimeHint", { min: 1, max, days: Math.round(max / 24) })}
                 </p>
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="system-verification">Require email verification</Label>
+                <Label htmlFor="system-verification">{t("settings:system.requireVerification")}</Label>
                 <div className="flex items-center gap-2">
                   <Switch
                     id="system-verification"
@@ -145,8 +146,8 @@ export function SystemSettingsPage() {
                   />
                   <span className="text-sm text-muted-foreground">
                     {requireVerification
-                      ? "Unverified accounts cannot sign in."
-                      : "Unverified accounts may sign in."}
+                      ? t("settings:system.verificationOn")
+                      : t("settings:system.verificationOff")}
                   </span>
                 </div>
               </div>
@@ -156,7 +157,7 @@ export function SystemSettingsPage() {
 
             <div className="flex items-center justify-between gap-3">
               <p className="text-xs text-muted-foreground">
-                Changes take effect immediately and are recorded in the audit log.
+                {t("settings:system.changesNote")}
               </p>
               <Button
                 onClick={() => void save()}
@@ -165,12 +166,12 @@ export function SystemSettingsPage() {
                 {update.isPending ? (
                   <>
                     <Loader2 className="size-4 animate-spin" />
-                    Saving…
+                    {t("common:actions.saving")}
                   </>
                 ) : (
                   <>
                     <Save className="size-4" />
-                    Save settings
+                    {t("settings:system.save")}
                   </>
                 )}
               </Button>

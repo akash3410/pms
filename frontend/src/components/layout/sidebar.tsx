@@ -1,5 +1,6 @@
 import { ChevronsLeft, ChevronsRight, X } from "lucide-react"
 import * as React from "react"
+import { useTranslation } from "react-i18next"
 import { NavLink } from "react-router-dom"
 
 import { NAV_SECTIONS } from "@/app/navigation"
@@ -24,10 +25,11 @@ function SidebarNav({
   collapsed: boolean
   onNavigate?: () => void
 }) {
+  const { t } = useTranslation()
   const { canAny } = useSession()
 
   return (
-    <nav aria-label="Main" className="flex-1 space-y-6 overflow-y-auto px-3 py-4 scrollbar-thin">
+    <nav aria-label={t("navigation:sidebar.main")} className="flex-1 space-y-6 overflow-y-auto px-3 py-4 scrollbar-thin">
       {NAV_SECTIONS.map((section) => {
         const visibleItems = section.items.filter(
           (item) =>
@@ -40,7 +42,7 @@ function SidebarNav({
           <div key={section.id} className="space-y-1">
             {!collapsed ? (
               <p className="px-2 pb-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-                {section.label}
+                {t(section.label)}
               </p>
             ) : (
               <div className="mx-2 mb-2 h-px bg-border" aria-hidden="true" />
@@ -48,13 +50,14 @@ function SidebarNav({
             <ul className="space-y-0.5">
               {visibleItems.map((item) => {
                 const Icon = item.icon
+                const label = t(item.label)
                 return (
                   <li key={item.to}>
                     <NavLink
                       to={item.to}
                       end={item.end}
                       onClick={onNavigate}
-                      title={collapsed ? item.label : undefined}
+                      title={collapsed ? label : undefined}
                       className={({ isActive }) =>
                         cn(
                           "flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm font-medium transition-colors",
@@ -68,7 +71,7 @@ function SidebarNav({
                     >
                       <Icon className="size-4 shrink-0" aria-hidden="true" />
                       <span className={cn("truncate", collapsed && "sr-only")}>
-                        {item.label}
+                        {label}
                       </span>
                     </NavLink>
                   </li>
@@ -89,6 +92,7 @@ export function Sidebar({
   mobileOpen: boolean
   onMobileClose: () => void
 }) {
+  const { t } = useTranslation()
   const [collapsed, setCollapsed] = React.useState(readCollapsed)
 
   React.useEffect(() => {
@@ -123,14 +127,14 @@ export function Sidebar({
             size="sm"
             className={cn("w-full justify-start text-muted-foreground", collapsed && "justify-center")}
             onClick={() => setCollapsed((value) => !value)}
-            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-label={collapsed ? t("navigation:sidebar.expand") : t("navigation:sidebar.collapseSidebar")}
           >
             {collapsed ? (
               <ChevronsRight className="size-4" />
             ) : (
               <>
                 <ChevronsLeft className="size-4" />
-                <span>Collapse</span>
+                <span>{t("navigation:sidebar.collapse")}</span>
               </>
             )}
           </Button>
@@ -152,7 +156,7 @@ export function Sidebar({
                 variant="ghost"
                 size="icon-sm"
                 onClick={onMobileClose}
-                aria-label="Close navigation"
+                aria-label={t("navigation:sidebar.closeNavigation")}
               >
                 <X className="size-4" />
               </Button>
@@ -166,6 +170,7 @@ export function Sidebar({
 }
 
 export function BrandMark({ collapsed = false }: { collapsed?: boolean }) {
+  const { t } = useTranslation()
   return (
     <div className={cn("flex items-center gap-2.5", collapsed && "justify-center")}>
       <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary text-sm font-bold text-primary-foreground">
@@ -175,7 +180,7 @@ export function BrandMark({ collapsed = false }: { collapsed?: boolean }) {
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold leading-tight">POMS</p>
           <p className="truncate text-[11px] leading-tight text-muted-foreground">
-            Production Orders
+            {t("common:labels.appTagline")}
           </p>
         </div>
       ) : null}

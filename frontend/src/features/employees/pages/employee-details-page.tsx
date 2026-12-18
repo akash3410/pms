@@ -1,5 +1,6 @@
 import { ArrowLeft, Power, RefreshCw, ShieldCheck, UserCog } from "lucide-react"
 import * as React from "react"
+import { useTranslation } from "react-i18next"
 import { Link, useParams } from "react-router-dom"
 import { useQuery } from "@tanstack/react-query"
 
@@ -21,6 +22,7 @@ import {
   EmployeeStatusDialog,
 } from "@/features/employees/components/employee-dialogs"
 import { employeesApi } from "@/features/employees/api"
+import { enumLabel } from "@/i18n/labels"
 import { formatDate, formatDateTime } from "@/lib/format"
 
 function Detail({ label, value }: { label: string; value: React.ReactNode }) {
@@ -33,6 +35,7 @@ function Detail({ label, value }: { label: string; value: React.ReactNode }) {
 }
 
 export function EmployeeDetailsPage() {
+  const { t } = useTranslation()
   const { employeeId } = useParams<{ employeeId: string }>()
   const { can } = useAccess()
   const [editOpen, setEditOpen] = React.useState(false)
@@ -45,21 +48,27 @@ export function EmployeeDetailsPage() {
   })
 
   if (!employeeId) {
-    return <ErrorState error={new Error("Missing employee id")} title="Invalid employee link" />
+    return (
+      <ErrorState
+        error={new Error(t("employees:details.invalidLink"))}
+        title={t("employees:details.invalidLink")}
+      />
+    )
   }
-  if (query.isPending) return <LoadingState label="Loading employee…" />
+  if (query.isPending)
+    return <LoadingState label={t("employees:details.loading")} />;
   if (query.isError) {
     return (
       <div className="space-y-4">
         <Button variant="ghost" size="sm" asChild>
           <Link to="/employees">
             <ArrowLeft className="size-4" />
-            Back to employees
+            {t("employees:details.backToEmployees")}
           </Link>
         </Button>
         <ErrorState
           error={query.error}
-          title="Could not load this employee"
+          title={t("employees:details.loadError")}
           onRetry={() => void query.refetch()}
         />
       </div>
@@ -73,14 +82,17 @@ export function EmployeeDetailsPage() {
     <div className="space-y-5">
       <PageHeader
         title={employee.full_name}
-        description={`${employee.employee_code} · ${employee.roles.join(", ") || "No roles"}`}
-        crumbs={[{ label: "Employees", to: "/employees" }, { label: employee.employee_code }]}
+        description={`${employee.employee_code} · ${employee.roles.join(", ") || t("employees:list.noRoles")}`}
+        crumbs={[
+          { label: t("employees:title"), to: "/employees" },
+          { label: employee.employee_code },
+        ]}
         actions={
           <>
             <Button variant="outline" size="sm" asChild>
               <Link to="/employees">
                 <ArrowLeft className="size-4" />
-                Employees
+                {t("employees:details.employees")}
               </Link>
             </Button>
             <Button
@@ -90,12 +102,12 @@ export function EmployeeDetailsPage() {
               disabled={query.isFetching}
             >
               <RefreshCw className={query.isFetching ? "size-4 animate-spin" : "size-4"} />
-              Refresh
+              {t("employees:details.refresh")}
             </Button>
             <Can permission="employees.edit_employee">
               <Button variant="outline" size="sm" onClick={() => setEditOpen(true)}>
                 <UserCog className="size-4" />
-                Edit
+                {t("employees:details.edit")}
               </Button>
             </Can>
             <Can permission="employees.deactivate_employee">
@@ -105,7 +117,9 @@ export function EmployeeDetailsPage() {
                 onClick={() => setStatusOpen(true)}
               >
                 <Power className="size-4" />
-                {employee.is_active ? "Deactivate" : "Reactivate"}
+                {employee.is_active
+                  ? t("employees:details.deactivate")
+                  : t("employees:details.reactivate")}
               </Button>
             </Can>
           </>
@@ -114,59 +128,81 @@ export function EmployeeDetailsPage() {
 
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant={employee.is_active ? "success" : "neutral"}>
-          {employee.is_active ? "Active" : "Inactive"}
+          {employee.is_active
+            ? t("employees:details.active")
+            : t("employees:details.inactive")}
         </Badge>
         {employee.departments.map((department) => (
           <Badge key={department} variant="outline">
-            {department}
+            {enumLabel("department", department)}
           </Badge>
         ))}
         {employee.email_verified_at ? (
-          <Badge variant="success">Email verified</Badge>
+          <Badge variant="success">
+            {t("employees:details.emailVerified")}
+          </Badge>
         ) : (
-          <Badge variant="warning">Email unverified</Badge>
+          <Badge variant="warning">
+            {t("employees:details.emailUnverified")}
+          </Badge>
         )}
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle>Account</CardTitle>
+            <CardTitle>{t("employees:details.account")}</CardTitle>
           </CardHeader>
           <CardContent>
             <dl className="grid gap-4 sm:grid-cols-2">
-              <Detail label="Full name" value={employee.full_name} />
-              <Detail label="Employee code" value={employee.employee_code} />
-              <Detail label="Username" value={employee.username} />
-              <Detail label="Email" value={employee.email || "—"} />
               <Detail
-                label="Email verified"
+                label={t("employees:details.fullName")}
+                value={employee.full_name}
+              />
+              <Detail
+                label={t("employees:details.employeeCode")}
+                value={employee.employee_code}
+              />
+              <Detail
+                label={t("employees:details.username")}
+                value={employee.username}
+              />
+              <Detail
+                label={t("employees:details.email")}
+                value={employee.email || "—"}
+              />
+              <Detail
+                label={t("employees:details.emailVerified")}
                 value={
                   employee.email_verified_at
                     ? formatDateTime(employee.email_verified_at)
-                    : "Not verified"
+                    : t("employees:details.notVerified")
                 }
               />
-              <Detail label="Joined" value={formatDate(employee.date_joined)} />
+              <Detail
+                label={t("employees:details.joined")}
+                value={formatDate(employee.date_joined)}
+              />
             </dl>
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader>
-            <CardTitle>Access</CardTitle>
+            <CardTitle>{t("employees:details.access")}</CardTitle>
             <CardDescription>
-              Dynamic RBAC roles drive authorization; active department
-              memberships drive order assignment eligibility.
+              {t("employees:details.accessDescription")}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div>
-              <p className="text-xs text-muted-foreground">Active RBAC roles</p>
+              <p className="text-xs text-muted-foreground">
+                {t("employees:details.activeRoles")}
+              </p>
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {employee.roles.length === 0 ? (
                   <span className="text-sm text-muted-foreground">
-                    No roles — this account can authenticate but cannot do anything.
+                    {t("employees:details.noRoles")}
                   </span>
                 ) : (
                   employee.roles.map((role) => (
@@ -179,11 +215,15 @@ export function EmployeeDetailsPage() {
             </div>
 
             <div>
-              <p className="text-xs text-muted-foreground">Departments</p>
+              <p className="text-xs text-muted-foreground">
+                {t("employees:details.departments")}
+              </p>
               <p className="text-sm font-medium">
                 {employee.departments.length > 0
-                  ? employee.departments.join(", ")
-                  : "No active department membership"}
+                  ? employee.departments
+                      .map((department) => enumLabel("department", department))
+                      .join(", ")
+                  : t("employees:details.noDepartments")}
               </p>
             </div>
 
@@ -193,14 +233,13 @@ export function EmployeeDetailsPage() {
                 <Button variant="outline" size="sm" asChild>
                   <Link to={`/admin/users/${employee.id}`}>
                     <ShieldCheck className="size-4" />
-                    Manage roles, scopes &amp; memberships
+                    {t("employees:details.manageAccess")}
                   </Link>
                 </Button>
               </>
             ) : (
               <p className="text-xs text-muted-foreground">
-                Role and scope assignment requires the{" "}
-                <code>users.manage_users</code> permission.
+                {t("employees:details.accessNote")}
               </p>
             )}
           </CardContent>

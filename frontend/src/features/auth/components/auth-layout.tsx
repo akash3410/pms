@@ -1,24 +1,13 @@
 import { ClipboardList, ShieldCheck, Workflow } from "lucide-react"
 import * as React from "react"
+import { useTranslation } from "react-i18next"
 
 import { config } from "@/lib/config"
 
-const highlights = [
-  {
-    icon: ClipboardList,
-    title: "Order intake & assignment",
-    body: "Capture order cards, assign the cutting and operator teams, and keep the original safe.",
-  },
-  {
-    icon: Workflow,
-    title: "Department workflows",
-    body: "Each department advances only its own status; overall progress is derived server-side.",
-  },
-  {
-    icon: ShieldCheck,
-    title: "Fine-grained access",
-    body: "Permissions and data scopes are resolved from the database on every request.",
-  },
+const HIGHLIGHT_KEYS = [
+  { icon: ClipboardList, title: "authentication:authLayout.highlight1Title", body: "authentication:authLayout.highlight1Body" },
+  { icon: Workflow, title: "authentication:authLayout.highlight2Title", body: "authentication:authLayout.highlight2Body" },
+  { icon: ShieldCheck, title: "authentication:authLayout.highlight3Title", body: "authentication:authLayout.highlight3Body" },
 ]
 
 /** Shared frame for every unauthenticated screen. */
@@ -33,6 +22,7 @@ export function AuthLayout({
   children: React.ReactNode
   footer?: React.ReactNode
 }) {
+  const { t } = useTranslation()
   return (
     <div className="grid min-h-screen lg:grid-cols-[1.05fr_1fr]">
       {/* Brand panel — hidden on small screens to keep forms above the fold. */}
@@ -52,42 +42,35 @@ export function AuthLayout({
           </div>
           <div>
             <p className="text-sm font-semibold tracking-wide">{config.appName}</p>
-            <p className="text-xs text-slate-400">
-              Production Order Management System
-            </p>
+            <p className="text-xs text-slate-400">{t("authentication:authLayout.tagline")}</p>
           </div>
         </div>
 
         <div className="relative max-w-md space-y-8">
           <div className="space-y-3">
             <h2 className="text-2xl font-semibold leading-tight tracking-tight">
-              Run production from order card to completion.
+              {t("authentication:authLayout.headline")}
             </h2>
             <p className="text-sm leading-relaxed text-slate-400">
-              One workspace for orders, department status, targets and the audit
-              trail — backed by the existing POMS business rules.
+              {t("authentication:authLayout.subheadline")}
             </p>
           </div>
           <ul className="space-y-5">
-            {highlights.map((item) => (
+            {HIGHLIGHT_KEYS.map((item) => (
               <li key={item.title} className="flex gap-3">
                 <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md bg-white/10">
                   <item.icon className="size-4" aria-hidden="true" />
                 </div>
                 <div className="space-y-1">
-                  <p className="text-sm font-medium">{item.title}</p>
-                  <p className="text-xs leading-relaxed text-slate-400">
-                    {item.body}
-                  </p>
+                  <p className="text-sm font-medium">{t(item.title)}</p>
+                  <p className="text-xs leading-relaxed text-slate-400">{t(item.body)}</p>
                 </div>
               </li>
             ))}
           </ul>
         </div>
 
-        <p className="relative text-xs text-slate-500">
-          All access decisions are enforced by the POMS API.
-        </p>
+        <p className="relative text-xs text-slate-500">{t("authentication:authLayout.footer")}</p>
       </div>
 
       {/* Form panel */}

@@ -1,5 +1,6 @@
 import { Search, X } from "lucide-react"
 import * as React from "react"
+import { useTranslation } from "react-i18next"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -16,10 +17,10 @@ import { cn } from "@/lib/utils"
 export function SearchInput({
   value,
   onChange,
-  placeholder = "Search…",
+  placeholder,
   delay = 300,
   className,
-  label = "Search",
+  label,
 }: {
   value: string
   onChange: (value: string) => void
@@ -28,7 +29,10 @@ export function SearchInput({
   className?: string
   label?: string
 }) {
+  const { t } = useTranslation()
   const [draft, setDraft] = React.useState(value)
+  const resolvedPlaceholder = placeholder ?? `${t("common:actions.search")}…`
+  const resolvedLabel = label ?? t("common:actions.search")
 
   // Keep the field in sync when the parent resets filters.
   React.useEffect(() => {
@@ -51,8 +55,8 @@ export function SearchInput({
       <Input
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
-        placeholder={placeholder}
-        aria-label={label}
+        placeholder={resolvedPlaceholder}
+        aria-label={resolvedLabel}
         className="pr-8 pl-9"
       />
       {draft ? (
@@ -63,7 +67,7 @@ export function SearchInput({
             onChange("")
           }}
           className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
-          aria-label="Clear search"
+          aria-label={t("common:actions.clearSearch")}
         >
           <X className="size-3.5" />
         </button>
@@ -80,7 +84,7 @@ export function FilterSelect({
   onChange,
   options,
   placeholder,
-  allLabel = "All",
+  allLabel,
   className,
   label,
 }: {
@@ -92,6 +96,7 @@ export function FilterSelect({
   className?: string
   label: string
 }) {
+  const { t } = useTranslation()
   return (
     <Select
       value={value ?? ALL_VALUE}
@@ -104,7 +109,7 @@ export function FilterSelect({
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent>
-        <SelectItem value={ALL_VALUE}>{allLabel}</SelectItem>
+        <SelectItem value={ALL_VALUE}>{allLabel ?? t("common:labels.all")}</SelectItem>
         {options.map((option) => (
           <SelectItem key={option.value} value={option.value}>
             {option.label}
@@ -149,11 +154,12 @@ export function ClearFiltersButton({
   active: boolean
   onClear: () => void
 }) {
+  const { t } = useTranslation()
   if (!active) return null
   return (
     <Button variant="ghost" size="sm" onClick={onClear}>
       <X className="size-3.5" />
-      Clear
+      {t("common:actions.clearFilters")}
     </Button>
   )
 }

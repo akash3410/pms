@@ -1,4 +1,5 @@
-import { formatDate } from "@/lib/format"
+import i18n from "@/i18n"
+import { formatDate, formatNumber } from "@/lib/format"
 
 import type { TargetConfiguration } from "./types"
 
@@ -15,12 +16,18 @@ export function initialStartLines(configuration: TargetConfiguration): string[] 
   const lines: string[] = []
   if (!configuration.daily_started) {
     lines.push(
-      `Daily ${configuration.daily_target} starts ${formatDate(configuration.daily_periods_from)}`,
+      i18n.t("targets:schedule.dailyStarts", {
+        value: formatNumber(configuration.daily_target),
+        date: formatDate(configuration.daily_periods_from),
+      }),
     )
   }
   if (!configuration.weekly_started) {
     lines.push(
-      `Weekly ${configuration.weekly_target} starts ${formatDate(configuration.weekly_periods_from)}`,
+      i18n.t("targets:schedule.weeklyStarts", {
+        value: formatNumber(configuration.weekly_target),
+        date: formatDate(configuration.weekly_periods_from),
+      }),
     )
   }
   return lines
@@ -31,12 +38,12 @@ export function currentTargetLines(configuration: TargetConfiguration): string[]
   const lines: string[] = []
   if (configuration.daily_started) {
     const value = configuration.active_daily_target ?? configuration.daily_target
-    lines.push(`Daily ${value}`)
+    lines.push(i18n.t("targets:schedule.daily", { value: formatNumber(value) }))
   }
   if (configuration.weekly_started) {
     const value =
       configuration.active_weekly_target ?? configuration.weekly_target
-    lines.push(`Weekly ${value}`)
+    lines.push(i18n.t("targets:schedule.weekly", { value: formatNumber(value) }))
   }
   return lines
 }
@@ -51,14 +58,20 @@ export function pendingChangeLines(configuration: TargetConfiguration): string[]
     const value =
       configuration.pending_daily_target ?? configuration.daily_target
     lines.push(
-      `Daily ${value} from ${formatDate(configuration.next_daily_effective)}`,
+      i18n.t("targets:schedule.dailyFrom", {
+        value: formatNumber(value),
+        date: formatDate(configuration.next_daily_effective),
+      }),
     )
   }
   if (configuration.next_weekly_effective) {
     const value =
       configuration.pending_weekly_target ?? configuration.weekly_target
     lines.push(
-      `Weekly ${value} from ${formatDate(configuration.next_weekly_effective)}`,
+      i18n.t("targets:schedule.weeklyFrom", {
+        value: formatNumber(value),
+        date: formatDate(configuration.next_weekly_effective),
+      }),
     )
   }
   return lines

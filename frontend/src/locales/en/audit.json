@@ -1,0 +1,36 @@
+{
+  "title": "Audit log",
+  "description": "Append-only security trail. Rows can never be edited or deleted from this interface.",
+  "searchPlaceholder": "Action, target, actor or request id…",
+  "searchLabel": "Search audit log",
+  "exactActionPlaceholder": "Exact action",
+  "filterActionA11y": "Filter by exact action",
+  "targetTypePlaceholder": "Target type",
+  "filterTargetA11y": "Filter by target type",
+  "sortLabel": "Sort order",
+  "newestFirst": "Newest first",
+  "oldestFirst": "Oldest first",
+  "quickFilters": "Quick filters:",
+  "emptyTitle": "No audit events",
+  "emptyDescription": "Events appear here as soon as actions are performed.",
+  "column": {
+    "when": "When",
+    "action": "Action",
+    "actor": "Actor",
+    "target": "Target",
+    "details": "Details"
+  },
+  "view": "View",
+  "system": "system",
+  "detail": {
+    "noData": "No data",
+    "actionLabel": "Action",
+    "targetLabel": "Target",
+    "actorLabel": "Actor",
+    "requestId": "Request id",
+    "before": "Before",
+    "after": "After",
+    "metadata": "Metadata",
+    "immutableNote": "Audit records are immutable; the API exposes no edit or delete route."
+  }
+}

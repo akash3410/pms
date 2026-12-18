@@ -11,6 +11,8 @@
  */
 import axios, { AxiosError } from "axios"
 
+import i18n from "@/i18n"
+
 export interface ApiErrorPayload {
   detail?: unknown
   errors?: Record<string, unknown>
@@ -64,9 +66,8 @@ export class ApiError extends Error {
   }
 }
 
-const GENERIC_MESSAGE = "Something went wrong. Please try again."
-const NETWORK_MESSAGE =
-  "The server could not be reached. Check your connection and try again."
+const genericMessage = () => i18n.t("common:errors.genericMessage")
+const networkMessage = () => i18n.t("common:errors.networkMessage")
 
 /** DRF error values can be strings, arrays, or nested objects. */
 function toStringArray(value: unknown): string[] {
@@ -104,7 +105,7 @@ export function normalizeError(error: unknown): ApiError {
     const axiosError = error as AxiosError<ApiErrorPayload>
     if (!axiosError.response) {
       return new ApiError({
-        message: NETWORK_MESSAGE,
+        message: networkMessage(),
         status: 0,
         isNetworkError: true,
       })
@@ -132,7 +133,7 @@ export function normalizeError(error: unknown): ApiError {
     }
 
     if (!detail && Object.keys(fieldErrors).length > 0) {
-      detail = "Please correct the highlighted fields."
+      detail = i18n.t("common:errors.correctFields")
     }
 
     return new ApiError({
@@ -143,33 +144,36 @@ export function normalizeError(error: unknown): ApiError {
   }
 
   if (error instanceof Error) {
-    return new ApiError({ message: error.message || GENERIC_MESSAGE, status: 0 })
+    return new ApiError({
+      message: error.message || genericMessage(),
+      status: 0,
+    })
   }
 
-  return new ApiError({ message: GENERIC_MESSAGE, status: 0 })
+  return new ApiError({ message: genericMessage(), status: 0 })
 }
 
 function fallbackMessageForStatus(status: number): string {
   switch (status) {
     case 400:
-      return "The request was rejected. Please review the values and try again."
+      return i18n.t("common:errors.status400")
     case 401:
-      return "Your session has expired. Please sign in again."
+      return i18n.t("common:errors.status401")
     case 403:
-      return "You do not have permission to perform this action."
+      return i18n.t("common:errors.status403")
     case 404:
-      return "The requested record could not be found."
+      return i18n.t("common:errors.status404")
     case 409:
-      return "This record is referenced elsewhere and cannot be changed."
+      return i18n.t("common:errors.status409")
     case 429:
-      return "Too many attempts. Please wait a moment and try again."
+      return i18n.t("common:errors.status429")
     case 502:
     case 503:
-      return "A dependent service is unavailable. Please try again shortly."
+      return i18n.t("common:errors.status503")
     default:
       return status >= 500
-        ? "The server encountered an error. Please try again."
-        : GENERIC_MESSAGE
+        ? i18n.t("common:errors.status500")
+        : genericMessage()
   }
 }
 

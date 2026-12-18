@@ -1,5 +1,6 @@
 import { CalendarDays, Pause, Play, Plus, Settings2, Target, XCircle } from "lucide-react"
 import * as React from "react"
+import { useTranslation } from "react-i18next"
 import { Link, useSearchParams } from "react-router-dom"
 import { toast } from "sonner"
 
@@ -36,7 +37,8 @@ import {
   initialStartLines,
   pendingChangeLines,
 } from "@/features/targets/schedule"
-import { humanize } from "@/lib/format"
+import { enumLabel } from "@/i18n/labels"
+import { formatNumber } from "@/lib/format"
 import type { DepartmentCode } from "@/lib/api/types"
 import { normalizeError } from "@/lib/api/errors"
 
@@ -47,6 +49,7 @@ const STATUS_BADGE: Record<TargetStatus, "success" | "warning" | "neutral"> = {
 }
 
 function ConfigActions({ configuration }: { configuration: TargetConfiguration }) {
+  const { t } = useTranslation()
   const [editOpen, setEditOpen] = React.useState(false)
   const pause = usePauseTargetConfiguration()
   const resume = useResumeTargetConfiguration()
@@ -65,16 +68,21 @@ function ConfigActions({ configuration }: { configuration: TargetConfiguration }
     <div className="flex flex-wrap justify-end gap-1">
       <Can permission="targets.manage_targets">
         <Button variant="ghost" size="sm" onClick={() => setEditOpen(true)}>
-          Edit
+          {t("targets:configs.edit")}
         </Button>
         {configuration.status === "ACTIVE" ? (
           <Button
             variant="ghost"
             size="sm"
             disabled={pause.isPending}
-            onClick={() => void run(() => pause.mutateAsync(configuration.id), "Configuration paused.")}
+            onClick={() =>
+              void run(
+                () => pause.mutateAsync(configuration.id),
+                t("targets:configs.pausedToast"),
+              )
+            }
           >
-            <Pause className="size-3.5" /> Pause
+            <Pause className="size-3.5" /> {t("targets:configs.pause")}
           </Button>
         ) : null}
         {configuration.status === "PAUSED" ? (
@@ -82,9 +90,14 @@ function ConfigActions({ configuration }: { configuration: TargetConfiguration }
             variant="ghost"
             size="sm"
             disabled={resume.isPending}
-            onClick={() => void run(() => resume.mutateAsync(configuration.id), "Configuration resumed.")}
+            onClick={() =>
+              void run(
+                () => resume.mutateAsync(configuration.id),
+                t("targets:configs.resumedToast"),
+              )
+            }
           >
-            <Play className="size-3.5" /> Resume
+            <Play className="size-3.5" /> {t("targets:configs.resume")}
           </Button>
         ) : null}
         {configuration.status !== "INACTIVE" ? (
@@ -94,20 +107,16 @@ function ConfigActions({ configuration }: { configuration: TargetConfiguration }
             className="text-destructive"
             disabled={deactivate.isPending}
             onClick={() => {
-              if (
-                !window.confirm(
-                  "Deactivate this target configuration? Future recurrence stops; all history is preserved.",
-                )
-              ) {
+              if (!window.confirm(t("targets:configs.deactivateConfirm"))) {
                 return
               }
               void run(
                 () => deactivate.mutateAsync(configuration.id),
-                "Configuration deactivated.",
+                t("targets:configs.deactivatedToast"),
               )
             }}
           >
-            <XCircle className="size-3.5" /> Deactivate
+            <XCircle className="size-3.5" /> {t("targets:configs.deactivate")}
           </Button>
         ) : null}
       </Can>
@@ -121,6 +130,7 @@ function ConfigActions({ configuration }: { configuration: TargetConfiguration }
 }
 
 export function TargetConfigurationsPage() {
+  const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const [createOpen, setCreateOpen] = React.useState(false)
 
@@ -153,27 +163,30 @@ export function TargetConfigurationsPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Target configurations"
-        description="Recurring daily and weekly targets per employee and department. Configure once; periods are generated automatically. A new configuration starts the next day (daily) and the next Monday (weekly)."
-        crumbs={[{ label: "Targets", to: "/targets" }, { label: "Configurations" }]}
+        title={t("targets:configs.title")}
+        description={t("targets:configs.description")}
+        crumbs={[
+          { label: t("targets:title"), to: "/targets" },
+          { label: t("targets:configs.crumbConfigs") },
+        ]}
         actions={
           <>
             <Button variant="outline" size="sm" asChild>
               <Link to="/targets/holidays">
                 <CalendarDays className="size-4" />
-                Holidays
+                {t("targets:configs.crumbHolidays")}
               </Link>
             </Button>
             <Button variant="outline" size="sm" asChild>
               <Link to="/targets">
                 <Target className="size-4" />
-                Periods
+                {t("targets:configs.periods")}
               </Link>
             </Button>
             <Can permission="targets.manage_targets">
               <Button onClick={() => setCreateOpen(true)}>
                 <Plus className="size-4" />
-                New configuration
+                {t("targets:newConfiguration")}
               </Button>
             </Can>
           </>
@@ -184,28 +197,28 @@ export function TargetConfigurationsPage() {
         <Toolbar>
           <div className="flex flex-1 flex-col gap-2 sm:flex-row sm:items-center">
             <FilterSelect
-              label="Filter by department"
-              placeholder="Department"
+              label={t("targets:filters.departmentA11y")}
+              placeholder={t("targets:filters.department")}
               value={params.department}
               onChange={(value) =>
                 updateParams({ department: value as DepartmentCode | undefined })
               }
               options={[
-                { value: "CUTTING", label: "Cutting" },
-                { value: "OPERATOR", label: "Operator" },
+                { value: "CUTTING", label: enumLabel("department", "CUTTING") },
+                { value: "OPERATOR", label: enumLabel("department", "OPERATOR") },
               ]}
             />
             <FilterSelect
-              label="Filter by status"
-              placeholder="Status"
+              label={t("targets:configs.filterStatusA11y")}
+              placeholder={t("common:labels.status")}
               value={params.status}
               onChange={(value) =>
                 updateParams({ status: value as TargetStatus | undefined })
               }
               options={[
-                { value: "ACTIVE", label: "Active" },
-                { value: "PAUSED", label: "Paused" },
-                { value: "INACTIVE", label: "Deactivated" },
+                { value: "ACTIVE", label: enumLabel("target", "ACTIVE") },
+                { value: "PAUSED", label: enumLabel("target", "PAUSED") },
+                { value: "INACTIVE", label: enumLabel("target", "INACTIVE") },
               ]}
             />
             <ClearFiltersButton
@@ -222,17 +235,21 @@ export function TargetConfigurationsPage() {
         ) : rows.length === 0 ? (
           <EmptyState
             icon={Settings2}
-            title={hasFilters ? "No configurations match" : "No target configurations"}
+            title={
+              hasFilters
+                ? t("targets:configs.emptyFilteredTitle")
+                : t("targets:configs.emptyTitle")
+            }
             description={
               hasFilters
-                ? "Clear the filters to see all configurations."
-                : "Create a configuration once and the daily/weekly targets recur automatically."
+                ? t("targets:configs.emptyFilteredDescription")
+                : t("targets:configs.emptyDescription")
             }
             action={
               <Can permission="targets.manage_targets">
                 <Button size="sm" onClick={() => setCreateOpen(true)}>
                   <Plus className="size-4" />
-                  New configuration
+                  {t("targets:newConfiguration")}
                 </Button>
               </Can>
             }
@@ -241,15 +258,25 @@ export function TargetConfigurationsPage() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Employee</TableHead>
-                <TableHead>Department</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Daily</TableHead>
-                <TableHead className="text-right">Weekly</TableHead>
-                <TableHead>Starts</TableHead>
-                <TableHead>Current period</TableHead>
-                <TableHead>Scheduled change</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead>{t("targets:configs.column.employee")}</TableHead>
+                <TableHead>{t("targets:configs.column.department")}</TableHead>
+                <TableHead>{t("targets:configs.column.status")}</TableHead>
+                <TableHead className="text-right">
+                  {t("targets:configs.column.daily")}
+                </TableHead>
+                <TableHead className="text-right">
+                  {t("targets:configs.column.weekly")}
+                </TableHead>
+                <TableHead>{t("targets:configs.column.starts")}</TableHead>
+                <TableHead>
+                  {t("targets:configs.column.currentPeriod")}
+                </TableHead>
+                <TableHead>
+                  {t("targets:configs.column.scheduledChange")}
+                </TableHead>
+                <TableHead className="text-right">
+                  {t("targets:configs.column.actions")}
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -262,18 +289,20 @@ export function TargetConfigurationsPage() {
                     </p>
                   </TableCell>
                   <TableCell>
-                    <Badge variant="outline">{humanize(configuration.department)}</Badge>
+                    <Badge variant="outline">
+                      {enumLabel("department", configuration.department)}
+                    </Badge>
                   </TableCell>
                   <TableCell>
                     <Badge variant={STATUS_BADGE[configuration.status]}>
-                      {humanize(configuration.status)}
+                      {enumLabel("target", configuration.status)}
                     </Badge>
                   </TableCell>
                   <TableCell className="text-right tabular">
-                    {configuration.daily_target}
+                    {formatNumber(configuration.daily_target)}
                   </TableCell>
                   <TableCell className="text-right tabular">
-                    {configuration.weekly_target}
+                    {formatNumber(configuration.weekly_target)}
                   </TableCell>
                   <TableCell className="text-sm text-muted-foreground">
                     {initialStartLines(configuration).length > 0 ? (
@@ -283,17 +312,19 @@ export function TargetConfigurationsPage() {
                         </span>
                       ))
                     ) : (
-                      <span>Started</span>
+                      <span>{t("targets:configs.started")}</span>
                     )}
                   </TableCell>
                   <TableCell className="text-sm">
                     {configuration.current_weekly ? (
                       <span className="font-medium tabular">
-                        {configuration.current_weekly.achieved} /{" "}
-                        {configuration.current_weekly.target_count}
+                        {formatNumber(configuration.current_weekly.achieved)} /{" "}
+                        {formatNumber(configuration.current_weekly.target_count)}
                       </span>
                     ) : (
-                      <span className="text-muted-foreground">Not started</span>
+                      <span className="text-muted-foreground">
+                        {t("targets:configs.notStarted")}
+                      </span>
                     )}
                     {currentTargetLines(configuration).length > 0 ? (
                       <span className="block text-xs text-muted-foreground">

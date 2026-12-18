@@ -1,5 +1,6 @@
 import { AlertCircle, Loader2 } from "lucide-react"
 import * as React from "react"
+import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -25,6 +26,7 @@ import type {
   BulkAssignResult,
   SelectionResolveInput,
 } from "@/features/orders/types"
+import { enumLabel } from "@/i18n/labels"
 import { normalizeError } from "@/lib/api/errors"
 import type { DepartmentCode } from "@/lib/api/types"
 import { formatNumber } from "@/lib/format"
@@ -51,6 +53,7 @@ export function BulkAssignDialog({
   selection: SelectionResolveInput
   onCompleted: (result: BulkAssignResult) => void
 }) {
+  const { t } = useTranslation()
   const mutation = useBulkAssign()
   const [department, setDepartment] = React.useState<DepartmentCode>("CUTTING")
   const [employeeId, setEmployeeId] = React.useState("")
@@ -74,7 +77,7 @@ export function BulkAssignDialog({
   const submit = async () => {
     setError(null)
     if (!employeeId) {
-      setError("Select an employee to assign.")
+      setError(t("orders:bulkAssign.selectEmployeeError"))
       return
     }
     try {
@@ -83,15 +86,21 @@ export function BulkAssignDialog({
         department,
         employee_id: employeeId,
       })
-      const summary = `${formatNumber(result.updated)} updated · ${formatNumber(
-        result.unchanged,
-      )} unchanged · ${formatNumber(result.skipped)} skipped`
+      const summary = t("orders:bulkAssign.summary", {
+        updated: formatNumber(result.updated),
+        unchanged: formatNumber(result.unchanged),
+        skipped: formatNumber(result.skipped),
+      })
       if (result.updated > 0) {
-        toast.success("Bulk assignment finished", { description: summary })
+        toast.success(t("orders:bulkAssign.finished"), { description: summary })
       } else if (result.skipped > 0) {
-        toast.error("No orders were reassigned", { description: summary })
+        toast.error(t("orders:bulkAssign.noneReassigned"), {
+          description: summary,
+        })
       } else {
-        toast.info("Nothing changed", { description: summary })
+        toast.info(t("orders:bulkAssign.nothingChanged"), {
+          description: summary,
+        })
       }
       onOpenChange(false)
       onCompleted(result)
@@ -105,8 +114,8 @@ export function BulkAssignDialog({
     }
   }
 
-  const label = department === "CUTTING" ? "cutting" : "operator"
-  const orderWord = count === 1 ? "order" : "orders"
+  const label = enumLabel("department", department)
+  const formattedCount = formatNumber(count)
 
   return (
     <Dialog
@@ -116,12 +125,14 @@ export function BulkAssignDialog({
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>
-            Assign {label} for {formatNumber(count)} {orderWord}
+            {t("orders:bulkAssign.title", {
+              count,
+              formatted: formattedCount,
+              department: label,
+            })}
           </DialogTitle>
           <DialogDescription>
-            Replaces the current {label} assignee on every selected order. Each
-            order keeps its department status and no completion credit moves.
-            Orders that cannot be changed are skipped and reported.
+            {t("orders:bulkAssign.description", { department: label })}
           </DialogDescription>
         </DialogHeader>
 
@@ -134,7 +145,9 @@ export function BulkAssignDialog({
 
         <div className="space-y-4">
           <div className="space-y-1.5">
-            <Label htmlFor="bulk-assign-department">Department</Label>
+            <Label htmlFor="bulk-assign-department">
+              {t("orders:bulkAssign.department")}
+            </Label>
             <Select
               value={department}
               onValueChange={(value) => setDepartment(value as DepartmentCode)}
@@ -143,14 +156,20 @@ export function BulkAssignDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="CUTTING">Cutting</SelectItem>
-                <SelectItem value="OPERATOR">Operator</SelectItem>
+                <SelectItem value="CUTTING">
+                  {enumLabel("department", "CUTTING")}
+                </SelectItem>
+                <SelectItem value="OPERATOR">
+                  {enumLabel("department", "OPERATOR")}
+                </SelectItem>
               </SelectContent>
             </Select>
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="bulk-assign-employee">Employee</Label>
+            <Label htmlFor="bulk-assign-employee">
+              {t("orders:bulkAssign.employee")}
+            </Label>
             <Select
               value={employeeId}
               onValueChange={setEmployeeId}
@@ -160,10 +179,10 @@ export function BulkAssignDialog({
                 <SelectValue
                   placeholder={
                     options.isPending
-                      ? "Loading employees…"
+                      ? t("orders:bulkAssign.loadingEmployees")
                       : (options.data ?? []).length === 0
-                        ? "No eligible employees"
-                        : "Select an employee"
+                        ? t("orders:bulkAssign.noEligible")
+                        : t("orders:bulkAssign.selectEmployee")
                   }
                 />
               </SelectTrigger>
@@ -181,7 +200,7 @@ export function BulkAssignDialog({
               </p>
             ) : (
               <p className="text-xs text-muted-foreground">
-                Only active employees who belong to this department are listed.
+                {t("orders:bulkAssign.eligibleHint")}
               </p>
             )}
           </div>
@@ -193,16 +212,19 @@ export function BulkAssignDialog({
             onClick={() => onOpenChange(false)}
             disabled={mutation.isPending}
           >
-            Cancel
+            {t("orders:bulkAssign.cancel")}
           </Button>
           <Button onClick={() => void submit()} disabled={mutation.isPending}>
             {mutation.isPending ? (
               <>
                 <Loader2 className="size-4 animate-spin" />
-                Saving…
+                {t("orders:bulkAssign.saving")}
               </>
             ) : (
-              `Assign ${formatNumber(count)} ${orderWord}`
+              t("orders:bulkAssign.submit", {
+                count,
+                formatted: formattedCount,
+              })
             )}
           </Button>
         </DialogFooter>

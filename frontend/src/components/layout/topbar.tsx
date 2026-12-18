@@ -8,6 +8,7 @@ import {
   UserRound,
 } from "lucide-react"
 import * as React from "react"
+import { useTranslation } from "react-i18next"
 import { Link, useNavigate } from "react-router-dom"
 import { toast } from "sonner"
 
@@ -40,6 +41,7 @@ export function Topbar({
   crumbs: Crumb[]
   onMenuClick: () => void
 }) {
+  const { t } = useTranslation()
   const { user, logout, refreshAccess, refreshUser } = useSession()
   const navigate = useNavigate()
   const [signingOut, setSigningOut] = React.useState(false)
@@ -60,7 +62,7 @@ export function Topbar({
     setRefreshing(true)
     try {
       await Promise.all([refreshAccess(), refreshUser()])
-      toast.success("Access refreshed from the server.")
+      toast.success(t("navigation:sidebar.refreshAccessSuccess"))
     } catch (error) {
       toast.error(errorMessage(error))
     } finally {
@@ -89,7 +91,7 @@ export function Topbar({
         size="icon-sm"
         className="lg:hidden"
         onClick={onMenuClick}
-        aria-label="Open navigation"
+        aria-label={t("navigation:sidebar.openNavigation")}
       >
         <Menu className="size-4" />
       </Button>
@@ -109,13 +111,10 @@ export function Topbar({
               disabled={sendingVerification}
             >
               <Mail className="size-4" />
-              <span className="hidden md:inline">Verify email</span>
+              <span className="hidden md:inline">{t("navigation:sidebar.verifyEmail")}</span>
             </Button>
           </TooltipTrigger>
-          <TooltipContent>
-            Your email address is not verified yet. Click to resend the
-            verification email.
-          </TooltipContent>
+          <TooltipContent>{t("navigation:sidebar.verifyEmailHint")}</TooltipContent>
         </Tooltip>
       ) : null}
 
@@ -124,7 +123,7 @@ export function Topbar({
           <button
             type="button"
             className="flex items-center gap-2 rounded-full p-1 pr-2 transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2"
-            aria-label="Account menu"
+            aria-label={t("navigation:sidebar.accountMenu")}
           >
             <Avatar className="size-8">
               <AvatarFallback>
@@ -158,18 +157,18 @@ export function Topbar({
           <DropdownMenuItem asChild>
             <Link to="/profile">
               <UserRound />
-              Profile
+              {t("navigation:items.profile")}
             </Link>
           </DropdownMenuItem>
           <DropdownMenuItem asChild>
             <Link to="/change-password">
               <KeyRound />
-              Change password
+              {t("common:actions.changePassword")}
             </Link>
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => void handleRefreshAccess()}>
             <RefreshCw className={refreshing ? "animate-spin" : undefined} />
-            Refresh access
+            {t("navigation:sidebar.refreshAccess")}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem
@@ -178,7 +177,7 @@ export function Topbar({
             onSelect={() => void handleLogout()}
           >
             <LogOut />
-            {signingOut ? "Signing out…" : "Sign out"}
+            {signingOut ? t("common:actions.signingOut") : t("common:actions.signOut")}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

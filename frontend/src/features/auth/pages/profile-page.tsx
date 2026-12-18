@@ -2,6 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import { AlertCircle, BadgeCheck, KeyRound, Loader2, MailWarning } from "lucide-react"
 import * as React from "react"
 import { useForm } from "react-hook-form"
+import { useTranslation } from "react-i18next"
 import { Link } from "react-router-dom"
 import { toast } from "sonner"
 import { z } from "zod"
@@ -9,6 +10,7 @@ import { z } from "zod"
 import { ErrorState, LoadingState } from "@/components/feedback/states"
 import { PageHeader } from "@/components/layout/page-header"
 import { FormField } from "@/components/shared/form-field"
+import { LanguageSwitcher } from "@/components/shared/language-switcher"
 import { Alert, AlertDescription } from "@/components/ui/misc"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -22,6 +24,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { authApi } from "@/features/auth/api"
 import { useSession } from "@/features/auth/session"
+import i18n from "@/i18n"
 import { formatDateTime } from "@/lib/format"
 import { normalizeError } from "@/lib/api/errors"
 
@@ -29,14 +32,18 @@ const profileSchema = z.object({
   full_name: z
     .string()
     .trim()
-    .min(1, "Full name is required.")
-    .max(150, "At most 150 characters."),
+    .min(1, i18n.t("validation:fullNameRequired"))
+    .max(150, i18n.t("validation:fullNameMax")),
   // The backend owns the email; we only allow a well-formed value.
-  email: z.union([z.literal(""), z.email("Enter a valid email address.")]),
+  email: z.union([
+    z.literal(""),
+    z.email({ error: () => i18n.t("validation:invalidEmail") }),
+  ]),
 })
 type ProfileValues = z.infer<typeof profileSchema>
 
 export function ProfilePage() {
+  const { t } = useTranslation()
   const { user, updateUser, refreshAccess, refreshUser } = useSession()
   const [formError, setFormError] = React.useState<string | null>(null)
   const [sending, setSending] = React.useState(false)
@@ -50,7 +57,7 @@ export function ProfilePage() {
   })
 
   if (!user) {
-    return <LoadingState label="Loading your profile…" />
+    return <LoadingState label={t("common:states.loadingProfile")} />
   }
 
   const onSubmit = form.handleSubmit(async (values) => {
@@ -61,7 +68,7 @@ export function ProfilePage() {
         email: values.email,
       })
       updateUser(updated)
-      toast.success("Profile updated.")
+      toast.success(t("settings:profile.profileUpdatedToast"))
       // Roles are unaffected, but refresh in case the backend changed anything.
       await refreshUser()
       await refreshAccess().catch(() => undefined)
@@ -93,14 +100,14 @@ export function ProfilePage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="My profile"
-        description="Your own account details. Employee code, username and access are managed by an administrator."
-        crumbs={[{ label: "Profile" }]}
+        title={t("settings:profile.title")}
+        description={t("settings:profile.description")}
+        crumbs={[{ label: t("navigation:breadcrumbs.profile") }]}
         actions={
           <Button variant="outline" asChild>
             <Link to="/change-password">
               <KeyRound className="size-4" />
-              Change password
+              {t("common:actions.changePassword")}
             </Link>
           </Button>
         }
@@ -109,9 +116,9 @@ export function ProfilePage() {
       <div className="grid gap-5 lg:grid-cols-[1.3fr_1fr]">
         <Card>
           <CardHeader>
-            <CardTitle>Profile details</CardTitle>
+            <CardTitle>{t("settings:profile.detailsTitle")}</CardTitle>
             <CardDescription>
-              Changing your email address marks it unverified until you confirm it.
+              {t("settings:profile.detailsDescription")}
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -125,7 +132,7 @@ export function ProfilePage() {
 
               <FormField
                 id="full_name"
-                label="Full name"
+                label={t("common:labels.fullName")}
                 required
                 error={form.formState.errors.full_name?.message}
               >
@@ -134,9 +141,9 @@ export function ProfilePage() {
 
               <FormField
                 id="email"
-                label="Email address"
+                label={t("settings:webProfile.emailLabel")}
                 error={form.formState.errors.email?.message}
-                description="Used for sign-in, invitations and password resets."
+                description={t("settings:profile.emailDescription")}
               >
                 <Input id="email" type="email" {...form.register("email")} />
               </FormField>
@@ -144,15 +151,15 @@ export function ProfilePage() {
               <div className="grid gap-4 sm:grid-cols-2">
                 <FormField
                   id="employee_code"
-                  label="Employee code"
-                  description="Immutable; assigned by an administrator."
+                  label={t("settings:webProfile.employeeCode")}
+                  description={t("settings:webProfile.employeeCodeDescription")}
                 >
                   <Input id="employee_code" value={user.employee_code} readOnly disabled />
                 </FormField>
                 <FormField
                   id="username"
-                  label="Username"
-                  description="Immutable; used for legacy integrations."
+                  label={t("common:labels.username")}
+                  description={t("settings:webProfile.usernameDescription")}
                 >
                   <Input id="username" value={user.username} readOnly disabled />
                 </FormField>
@@ -162,10 +169,10 @@ export function ProfilePage() {
                 {form.formState.isSubmitting ? (
                   <>
                     <Loader2 className="size-4 animate-spin" />
-                    Saving…
+                    {t("settings:webProfile.saving")}
                   </>
                 ) : (
-                  "Save profile"
+                  t("settings:webProfile.save")
                 )}
               </Button>
             </form>
@@ -175,17 +182,27 @@ export function ProfilePage() {
         <div className="space-y-5">
           <Card>
             <CardHeader>
-              <CardTitle>Access</CardTitle>
+              <CardTitle>{t("common:language.title")}</CardTitle>
+              <CardDescription>{t("common:language.description")}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <LanguageSwitcher />
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>{t("settings:access.title")}</CardTitle>
               <CardDescription>
-                Resolved live from the backend on each request — never from the token.
+                {t("settings:access.description")}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3 text-sm">
               <div>
-                <p className="text-xs text-muted-foreground">RBAC roles</p>
+                <p className="text-xs text-muted-foreground">{t("settings:access.rbacRoles")}</p>
                 <div className="mt-1 flex flex-wrap gap-1.5">
                   {user.roles.length === 0 ? (
-                    <span className="text-sm text-muted-foreground">No roles assigned</span>
+                    <span className="text-sm text-muted-foreground">{t("settings:access.noRolesAssigned")}</span>
                   ) : (
                     user.roles.map((role) => (
                       <Badge key={role} variant="outline">
@@ -196,7 +213,7 @@ export function ProfilePage() {
                 </div>
               </div>
               <div>
-                <p className="text-xs text-muted-foreground">Account created</p>
+                <p className="text-xs text-muted-foreground">{t("settings:profile.accountCreated")}</p>
                 <p className="font-medium">{formatDateTime(user.date_joined)}</p>
               </div>
             </CardContent>
@@ -204,14 +221,14 @@ export function ProfilePage() {
 
           <Card>
             <CardHeader>
-              <CardTitle>Email verification</CardTitle>
+              <CardTitle>{t("settings:profile.emailVerification")}</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
               {verified ? (
                 <Alert variant="success">
                   <BadgeCheck />
                   <AlertDescription>
-                    Verified on {formatDateTime(user.email_verified_at)}.
+                    {t("settings:profile.verifiedOn", { date: formatDateTime(user.email_verified_at) })}
                   </AlertDescription>
                 </Alert>
               ) : (
@@ -219,8 +236,7 @@ export function ProfilePage() {
                   <Alert variant="warning">
                     <MailWarning />
                     <AlertDescription>
-                      Your email address is not verified yet. Depending on the
-                      system policy, some actions may be restricted.
+                      {t("settings:profile.unverifiedWarning")}
                     </AlertDescription>
                   </Alert>
                   <Button
@@ -232,10 +248,10 @@ export function ProfilePage() {
                     {sending ? (
                       <>
                         <Loader2 className="size-4 animate-spin" />
-                        Sending…
+                        {t("authentication:forgot.sending")}
                       </>
                     ) : (
-                      "Resend verification email"
+                      t("settings:profile.resendVerification")
                     )}
                   </Button>
                 </>
@@ -250,5 +266,7 @@ export function ProfilePage() {
 
 /** Kept exported for the router's error boundary fallback. */
 export function ProfileUnavailable() {
-  return <ErrorState error={new Error("Profile unavailable")} />
+  return (
+    <ErrorState error={new Error(i18n.t("common:states.errorTitle"))} />
+  )
 }

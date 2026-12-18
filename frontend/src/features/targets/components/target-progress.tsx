@@ -1,4 +1,7 @@
+import { useTranslation } from "react-i18next"
+
 import { Progress } from "@/components/ui/misc"
+import { formatNumber, formatPercent } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
 /**
@@ -17,6 +20,7 @@ export function TargetProgress({
   target: number
   className?: string
 }) {
+  const { t } = useTranslation()
   const percent =
     target > 0 ? Math.round((Math.min(achieved, target) / target) * 100) : 0
   const reached = target > 0 && achieved >= target
@@ -25,7 +29,7 @@ export function TargetProgress({
     <div className={cn("space-y-1.5", className)}>
       <div className="flex items-baseline justify-between gap-2 text-xs">
         <span className="font-medium tabular">
-          {achieved} / {target}
+          {formatNumber(achieved)} / {formatNumber(target)}
         </span>
         <span
           className={cn(
@@ -33,12 +37,15 @@ export function TargetProgress({
             reached ? "font-medium text-status-completed-foreground" : "text-muted-foreground",
           )}
         >
-          {percent}%
+          {formatPercent(percent)}
         </span>
       </div>
       <Progress
         value={percent}
-        aria-label={`${achieved} of ${target} completed`}
+        aria-label={t("targets:progress.a11y", {
+          achieved: formatNumber(achieved),
+          target: formatNumber(target),
+        })}
         className={
           reached ? "[&>[data-slot=progress-indicator]]:bg-status-completed" : undefined
         }

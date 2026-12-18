@@ -1,19 +1,20 @@
 import { CheckCircle2, CircleDashed, Loader2 } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
-import { humanize } from "@/lib/format"
+import { enumLabel } from "@/i18n/labels"
 import type { OverallStatus, ProductionStatus } from "@/lib/api/types"
 
 /**
  * Status colours are semantic and identical everywhere:
  * pending → amber, in progress → blue, completed → emerald.
+ * Labels come from the `statuses` translation namespace.
  */
 export function OverallStatusBadge({ status }: { status: OverallStatus }) {
   if (status === "COMPLETED") {
     return (
       <Badge variant="success">
         <CheckCircle2 aria-hidden="true" />
-        Completed
+        {enumLabel("overall", status)}
       </Badge>
     )
   }
@@ -21,14 +22,14 @@ export function OverallStatusBadge({ status }: { status: OverallStatus }) {
     return (
       <Badge variant="info">
         <Loader2 aria-hidden="true" />
-        In progress
+        {enumLabel("overall", status)}
       </Badge>
     )
   }
   return (
     <Badge variant="warning">
       <CircleDashed aria-hidden="true" />
-      Pending
+      {enumLabel("overall", status)}
     </Badge>
   )
 }
@@ -38,14 +39,14 @@ export function ProductionStatusBadge({ status }: { status: ProductionStatus }) 
     return (
       <Badge variant="success">
         <CheckCircle2 aria-hidden="true" />
-        Completed
+        {enumLabel("production", status)}
       </Badge>
     )
   }
   return (
     <Badge variant="warning">
       <CircleDashed aria-hidden="true" />
-      Pending
+      {enumLabel("production", status)}
     </Badge>
   )
 }
@@ -64,5 +65,9 @@ export function EnumBadge({ value }: { value: string }) {
         : value === "EXPIRED"
           ? "neutral"
           : "outline"
-  return <Badge variant={variant}>{humanize(value)}</Badge>
+  const group =
+    value === "ACCEPTED" || value === "CANCELLED" || value === "EXPIRED"
+      ? "invitation"
+      : "overall"
+  return <Badge variant={variant}>{enumLabel(group, value)}</Badge>
 }

@@ -2,6 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import { AlertCircle, CalendarClock, Loader2 } from "lucide-react"
 import * as React from "react"
 import { Controller, useForm } from "react-hook-form"
+import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 import { z } from "zod"
 
@@ -27,24 +28,30 @@ import {
 } from "@/features/targets/hooks"
 import { initialStartLines, pendingChangeLines } from "@/features/targets/schedule"
 import type { TargetConfiguration } from "@/features/targets/types"
+import i18n from "@/i18n"
+import { enumLabel } from "@/i18n/labels"
 import { formatDate } from "@/lib/format"
 import { normalizeError } from "@/lib/api/errors"
 import type { DepartmentCode } from "@/lib/api/types"
 
+const wholeNumber = () => i18n.t("validation:wholeNumber")
+
 const schema = z.object({
-  employee: z.string().uuid("Select an employee."),
+  employee: z
+    .string()
+    .uuid({ error: () => i18n.t("validation:selectEmployee") }),
   department: z.custom<DepartmentCode>(
     (value) => value === "CUTTING" || value === "OPERATOR",
-    { message: "Select a department." },
+    { error: () => i18n.t("validation:selectDepartment") },
   ),
   daily_target: z
-    .number({ message: "Enter a whole number." })
-    .int("Enter a whole number.")
-    .min(1, "Daily target must be at least 1."),
+    .number({ error: wholeNumber })
+    .int({ error: wholeNumber })
+    .min(1, { error: () => i18n.t("validation:dailyAtLeast1") }),
   weekly_target: z
-    .number({ message: "Enter a whole number." })
-    .int("Enter a whole number.")
-    .min(1, "Weekly target must be at least 1."),
+    .number({ error: wholeNumber })
+    .int({ error: wholeNumber })
+    .min(1, { error: () => i18n.t("validation:weeklyAtLeast1") }),
   notes: z.string().max(500).optional(),
 })
 
@@ -68,6 +75,7 @@ export function TargetConfigFormDialog({
   onOpenChange: (open: boolean) => void
   configuration?: TargetConfiguration
 }) {
+  const { t } = useTranslation()
   const isEdit = Boolean(configuration)
   const create = useCreateTargetConfiguration()
   const update = useUpdateTargetConfiguration(configuration?.id ?? "")
@@ -115,9 +123,7 @@ export function TargetConfigFormDialog({
           weekly_target: values.weekly_target,
           notes: values.notes,
         })
-        toast.success(
-          "Configuration updated. The running daily and weekly periods keep their target.",
-        )
+        toast.success(t("targets:configForm.updatedToast"))
       } else {
         await create.mutateAsync({
           employee: values.employee,
@@ -128,8 +134,10 @@ export function TargetConfigFormDialog({
         })
         toast.success(
           newDailyStart
-            ? `Configuration created. The daily target starts ${formatDate(newDailyStart)}.`
-            : "Configuration created. The daily target starts on the next day.",
+            ? t("targets:configForm.createdWithDate", {
+                date: formatDate(newDailyStart),
+              })
+            : t("targets:configForm.createdToast"),
         )
       }
       onOpenChange(false)
@@ -150,11 +158,12 @@ export function TargetConfigFormDialog({
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            {isEdit ? "Edit target configuration" : "New target configuration"}
+            {isEdit
+              ? t("targets:configForm.editTitle")
+              : t("targets:configForm.title")}
           </DialogTitle>
           <DialogDescription>
-            Daily and weekly targets are configured independently and recur
-            automatically. The weekly target is never derived from the daily one.
+            {t("targets:configForm.description")}
           </DialogDescription>
         </DialogHeader>
 
@@ -169,8 +178,22 @@ export function TargetConfigFormDialog({
           <CalendarClock />
           <AlertDescription>
             {isEdit
-              ? `The daily target changes from ${updateDailyStart ? formatDate(updateDailyStart) : "the next day"} and the weekly target from ${updateWeeklyStart ? formatDate(updateWeeklyStart) : "the next Monday"}. The running week keeps its current target; a weekly change made on a Monday therefore starts the following Monday. Existing periods are never rewritten.`
-              : `The daily target starts ${newDailyStart ? formatDate(newDailyStart) : "the next day"} and the weekly target starts ${newWeeklyStart ? formatDate(newWeeklyStart) : "the next Monday"}, as a full Monday–Sunday week. Nothing starts on the creation day.`}
+              ? t("targets:configForm.updateTiming", {
+                  daily: updateDailyStart
+                    ? formatDate(updateDailyStart)
+                    : t("targets:configForm.nextDay"),
+                  weekly: updateWeeklyStart
+                    ? formatDate(updateWeeklyStart)
+                    : t("targets:configForm.nextMonday"),
+                })
+              : t("targets:configForm.createTiming", {
+                  daily: newDailyStart
+                    ? formatDate(newDailyStart)
+                    : t("targets:configForm.nextDay"),
+                  weekly: newWeeklyStart
+                    ? formatDate(newWeeklyStart)
+                    : t("targets:configForm.nextMonday"),
+                })}
           </AlertDescription>
         </Alert>
 
@@ -180,11 +203,11 @@ export function TargetConfigFormDialog({
             <AlertDescription>
               <span className="block">
                 {initialStartLines(configuration).join(" · ") ||
-                  "Both target types have started."}
+                  t("targets:configForm.bothStarted")}
               </span>
               <span className="block">
                 {pendingChangeLines(configuration).join(" · ") ||
-                  "No scheduled change."}
+                  t("targets:configForm.noChange")}
               </span>
             </AlertDescription>
           </Alert>
@@ -193,7 +216,7 @@ export function TargetConfigFormDialog({
         <form onSubmit={onSubmit} className="space-y-4" noValidate>
           <FormField
             id="config_employee"
-            label="Employee"
+            label={t("targets:configForm.employee")}
             required
             error={form.formState.errors.employee?.message}
           >
@@ -209,7 +232,9 @@ export function TargetConfigFormDialog({
                   <SelectTrigger id="config_employee">
                     <SelectValue
                       placeholder={
-                        employees.isPending ? "Loading employees…" : "Select an employee"
+                        employees.isPending
+                          ? t("targets:configForm.loadingEmployees")
+                          : t("targets:configForm.selectEmployee")
                       }
                     />
                   </SelectTrigger>
@@ -227,7 +252,7 @@ export function TargetConfigFormDialog({
 
           <FormField
             id="config_department"
-            label="Department"
+            label={t("targets:configForm.department")}
             required
             error={form.formState.errors.department?.message}
           >
@@ -244,8 +269,12 @@ export function TargetConfigFormDialog({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="CUTTING">Cutting</SelectItem>
-                    <SelectItem value="OPERATOR">Operator</SelectItem>
+                    <SelectItem value="CUTTING">
+                      {enumLabel("department", "CUTTING")}
+                    </SelectItem>
+                    <SelectItem value="OPERATOR">
+                      {enumLabel("department", "OPERATOR")}
+                    </SelectItem>
                   </SelectContent>
                 </Select>
               )}
@@ -255,10 +284,10 @@ export function TargetConfigFormDialog({
           <FormGrid>
             <FormField
               id="config_daily"
-              label="Daily target"
+              label={t("targets:configForm.dailyTarget")}
               required
               error={form.formState.errors.daily_target?.message}
-              description="Completed orders expected on every calendar day."
+              description={t("targets:configForm.dailyHint")}
             >
               <Input
                 id="config_daily"
@@ -270,10 +299,10 @@ export function TargetConfigFormDialog({
             </FormField>
             <FormField
               id="config_weekly"
-              label="Weekly target"
+              label={t("targets:configForm.weeklyTarget")}
               required
               error={form.formState.errors.weekly_target?.message}
-              description="Full Monday–Sunday target. Holidays never reduce it."
+              description={t("targets:configForm.weeklyHint")}
             >
               <Input
                 id="config_weekly"
@@ -287,13 +316,13 @@ export function TargetConfigFormDialog({
 
           <FormField
             id="config_notes"
-            label="Notes"
+            label={t("targets:configForm.notes")}
             error={form.formState.errors.notes?.message}
           >
             <Textarea
               id="config_notes"
               rows={2}
-              placeholder="Optional note for administrators"
+              placeholder={t("targets:configForm.notesPlaceholder")}
               {...form.register("notes")}
             />
           </FormField>
@@ -305,18 +334,18 @@ export function TargetConfigFormDialog({
               onClick={() => onOpenChange(false)}
               disabled={pending}
             >
-              Cancel
+              {t("common:actions.cancel")}
             </Button>
             <Button type="submit" disabled={pending}>
               {pending ? (
                 <>
                   <Loader2 className="size-4 animate-spin" />
-                  Saving…
+                  {t("common:actions.saving")}
                 </>
               ) : isEdit ? (
-                "Save configuration"
+                t("targets:configForm.save")
               ) : (
-                "Create configuration"
+                t("targets:configForm.create")
               )}
             </Button>
           </DialogFooter>

@@ -1,5 +1,6 @@
 import { AlertCircle, Loader2 } from "lucide-react"
 import * as React from "react"
+import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -27,6 +28,7 @@ import type {
   OrderListParams,
   SelectionResolveInput,
 } from "@/features/orders/types"
+import { enumLabel } from "@/i18n/labels"
 import { normalizeError } from "@/lib/api/errors"
 import type { DepartmentCode, ProductionStatus } from "@/lib/api/types"
 import { formatNumber } from "@/lib/format"
@@ -54,6 +56,7 @@ export function BulkStatusDialog({
   selection: SelectionResolveInput
   onCompleted: (result: BulkStatusResult) => void
 }) {
+  const { t } = useTranslation()
   const mutation = useBulkUpdateStatus(params)
   const [department, setDepartment] = React.useState<DepartmentCode>("CUTTING")
   const [status, setStatus] = React.useState<ProductionStatus>("COMPLETED")
@@ -78,15 +81,19 @@ export function BulkStatusDialog({
         status,
         ...(note.trim() ? { note: note.trim() } : {}),
       })
-      const summary = `${formatNumber(result.updated)} updated · ${formatNumber(
-        result.unchanged,
-      )} unchanged · ${formatNumber(result.skipped)} skipped`
+      const summary = t("orders:bulkAssign.summary", {
+        updated: formatNumber(result.updated),
+        unchanged: formatNumber(result.unchanged),
+        skipped: formatNumber(result.skipped),
+      })
       if (result.updated > 0) {
-        toast.success("Bulk status update finished", { description: summary })
+        toast.success(t("orders:bulkStatus.finished"), { description: summary })
       } else if (result.skipped > 0) {
-        toast.error("No orders were updated", { description: summary })
+        toast.error(t("orders:bulkStatus.noneUpdated"), { description: summary })
       } else {
-        toast.info("Nothing changed", { description: summary })
+        toast.info(t("orders:bulkStatus.nothingChanged"), {
+          description: summary,
+        })
       }
       onOpenChange(false)
       onCompleted(result)
@@ -95,8 +102,8 @@ export function BulkStatusDialog({
     }
   }
 
-  const label = department === "CUTTING" ? "cutting" : "operator"
-  const orderWord = count === 1 ? "order" : "orders"
+  const label = enumLabel("department", department)
+  const formattedCount = formatNumber(count)
 
   return (
     <Dialog
@@ -106,12 +113,13 @@ export function BulkStatusDialog({
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>
-            Update status for {formatNumber(count)} {orderWord}
+            {t("orders:bulkStatus.title", {
+              count,
+              formatted: formattedCount,
+            })}
           </DialogTitle>
           <DialogDescription>
-            Applies one department status to every order in the selection. Orders
-            you cannot act on are skipped and reported — not silently changed. The
-            overall status of each order is recalculated by the server.
+            {t("orders:bulkStatus.description")}
           </DialogDescription>
         </DialogHeader>
 
@@ -124,7 +132,9 @@ export function BulkStatusDialog({
 
         <div className="space-y-4">
           <div className="space-y-1.5">
-            <Label htmlFor="bulk-department">Department</Label>
+            <Label htmlFor="bulk-department">
+              {t("orders:bulkStatus.department")}
+            </Label>
             <Select
               value={department}
               onValueChange={(value) => setDepartment(value as DepartmentCode)}
@@ -133,14 +143,20 @@ export function BulkStatusDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="CUTTING">Cutting</SelectItem>
-                <SelectItem value="OPERATOR">Operator</SelectItem>
+                <SelectItem value="CUTTING">
+                  {enumLabel("department", "CUTTING")}
+                </SelectItem>
+                <SelectItem value="OPERATOR">
+                  {enumLabel("department", "OPERATOR")}
+                </SelectItem>
               </SelectContent>
             </Select>
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="bulk-status">New status</Label>
+            <Label htmlFor="bulk-status">
+              {t("orders:bulkStatus.newStatus")}
+            </Label>
             <Select
               value={status}
               onValueChange={(value) => setStatus(value as ProductionStatus)}
@@ -149,23 +165,28 @@ export function BulkStatusDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="PENDING">Pending</SelectItem>
-                <SelectItem value="COMPLETED">Completed</SelectItem>
+                <SelectItem value="PENDING">
+                  {enumLabel("production", "PENDING")}
+                </SelectItem>
+                <SelectItem value="COMPLETED">
+                  {enumLabel("production", "COMPLETED")}
+                </SelectItem>
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">
-              Completing the {label} department credits the employee currently
-              assigned to it, once per target period.
+              {t("orders:bulkStatus.creditsHint", { department: label })}
             </p>
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="bulk-note">Note (optional)</Label>
+            <Label htmlFor="bulk-note">
+              {t("orders:bulkStatus.noteLabel")}
+            </Label>
             <Textarea
               id="bulk-note"
               value={note}
               onChange={(event) => setNote(event.target.value)}
-              placeholder="Add context to every status-history entry…"
+              placeholder={t("orders:bulkStatus.notePlaceholder")}
               maxLength={1000}
             />
           </div>
@@ -177,16 +198,19 @@ export function BulkStatusDialog({
             onClick={() => onOpenChange(false)}
             disabled={mutation.isPending}
           >
-            Cancel
+            {t("orders:bulkStatus.cancel")}
           </Button>
           <Button onClick={() => void submit()} disabled={mutation.isPending}>
             {mutation.isPending ? (
               <>
                 <Loader2 className="size-4 animate-spin" />
-                Updating…
+                {t("orders:bulkStatus.updating")}
               </>
             ) : (
-              `Update ${formatNumber(count)} ${orderWord}`
+              t("orders:bulkStatus.submit", {
+                count,
+                formatted: formattedCount,
+              })
             )}
           </Button>
         </DialogFooter>

@@ -1,5 +1,6 @@
 import { Loader2, Mail, Plus, Send, Settings2, XCircle } from "lucide-react"
 import * as React from "react"
+import { useTranslation } from "react-i18next"
 import { useSearchParams } from "react-router-dom"
 import { toast } from "sonner"
 import { zodResolver } from "@hookform/resolvers/zod"
@@ -49,8 +50,10 @@ import {
   type InvitationStatus,
 } from "@/features/invitations/types"
 import { useRoles } from "@/features/rbac/hooks"
+import { enumLabel } from "@/i18n/labels"
+import i18n from "@/i18n"
 import { normalizeError } from "@/lib/api/errors"
-import { formatDate, formatDateTime } from "@/lib/format"
+import { formatDate, formatDateTime, formatNumber } from "@/lib/format"
 
 type BadgeTone = "success" | "warning" | "neutral" | "destructive"
 
@@ -62,7 +65,7 @@ const STATUS_VARIANT: Record<InvitationStatus, BadgeTone> = {
 }
 
 const createSchema = z.object({
-  email: z.email("Enter a valid email address."),
+  email: z.email({ error: () => i18n.t("validation:invalidEmail") }),
   full_name: z.string().trim().max(150).optional(),
   employee_code: z.string().trim().max(40).optional(),
   role_ids: z.array(z.string()),
@@ -76,6 +79,7 @@ function CreateInvitationDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const { t } = useTranslation()
   const create = useCreateInvitation()
   const roles = useRoles({ page_size: 200, is_active: true, ordering: "name" })
   const [formError, setFormError] = React.useState<string | null>(null)
@@ -106,7 +110,7 @@ function CreateInvitationDialog({
         employee_code: values.employee_code,
         roles: values.role_ids,
       })
-      toast.success("Invitation sent.")
+      toast.success(t("invitations:createDialog.sentToast"))
       onOpenChange(false)
     } catch (error) {
       const apiError = normalizeError(error)
@@ -125,10 +129,9 @@ function CreateInvitationDialog({
     <Dialog open={open} onOpenChange={(next) => !create.isPending && onOpenChange(next)}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>Invite an employee</DialogTitle>
+          <DialogTitle>{t("invitations:createDialog.title")}</DialogTitle>
           <DialogDescription>
-            The recipient receives an email with a one-time link. Roles chosen here
-            are assigned when the invitation is accepted.
+            {t("invitations:createDialog.description")}
           </DialogDescription>
         </DialogHeader>
 
@@ -141,7 +144,7 @@ function CreateInvitationDialog({
         <form onSubmit={onSubmit} className="space-y-4" noValidate>
           <FormField
             id="invite_email"
-            label="Email"
+            label={t("invitations:createDialog.email")}
             required
             error={form.formState.errors.email?.message}
           >
@@ -151,14 +154,14 @@ function CreateInvitationDialog({
           <div className="grid gap-3 sm:grid-cols-2">
             <FormField
               id="invite_name"
-              label="Full name"
+              label={t("invitations:createDialog.fullName")}
               error={form.formState.errors.full_name?.message}
             >
               <Input id="invite_name" {...form.register("full_name")} />
             </FormField>
             <FormField
               id="invite_code"
-              label="Employee code"
+              label={t("invitations:createDialog.employeeCode")}
               error={form.formState.errors.employee_code?.message}
             >
               <Input id="invite_code" {...form.register("employee_code")} />
@@ -166,13 +169,16 @@ function CreateInvitationDialog({
           </div>
 
           <fieldset className="space-y-2">
-            <legend className="text-sm font-medium">Roles</legend>
+            <legend className="text-sm font-medium">
+              {t("invitations:createDialog.roles")}
+            </legend>
             <p className="text-xs text-muted-foreground">
-              Optional. An invitation with no roles creates an account without
-              permissions.
+              {t("invitations:createDialog.rolesHint")}
             </p>
             {roles.isPending ? (
-              <p className="text-xs text-muted-foreground">Loading roles…</p>
+              <p className="text-xs text-muted-foreground">
+                {t("invitations:createDialog.loadingRoles")}
+              </p>
             ) : (
               <div className="max-h-48 space-y-1.5 overflow-y-auto rounded-lg border border-border p-2">
                 {(roles.data?.results ?? []).map((role) => {
@@ -210,16 +216,16 @@ function CreateInvitationDialog({
               onClick={() => onOpenChange(false)}
               disabled={create.isPending}
             >
-              Cancel
+              {t("common:actions.cancel")}
             </Button>
             <Button type="submit" disabled={create.isPending}>
               {create.isPending ? (
                 <>
                   <Loader2 className="size-4 animate-spin" />
-                  Sending…
+                  {t("invitations:createDialog.sending")}
                 </>
               ) : (
-                "Send invitation"
+                t("invitations:createDialog.send")
               )}
             </Button>
           </DialogFooter>
@@ -236,6 +242,7 @@ function InvitationSettingsDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const { t } = useTranslation()
   const settings = useInvitationSettings(open)
   const update = useUpdateInvitationSettings()
   const [hours, setHours] = React.useState("")
@@ -252,10 +259,9 @@ function InvitationSettingsDialog({
     <Dialog open={open} onOpenChange={(next) => !update.isPending && onOpenChange(next)}>
       <DialogContent className="max-w-sm">
         <DialogHeader>
-          <DialogTitle>Invitation lifetime</DialogTitle>
+          <DialogTitle>{t("invitations:settingsDialog.title")}</DialogTitle>
           <DialogDescription>
-            Applies to invitations created after saving. Existing invitations keep
-            the expiry they were created with.
+            {t("invitations:settingsDialog.description")}
           </DialogDescription>
         </DialogHeader>
 
@@ -266,7 +272,9 @@ function InvitationSettingsDialog({
         ) : null}
 
         <div className="space-y-1.5">
-          <Label htmlFor="expiry-hours">Hours until expiry</Label>
+          <Label htmlFor="expiry-hours">
+            {t("invitations:settingsDialog.hoursLabel")}
+          </Label>
           <Input
             id="expiry-hours"
             type="number"
@@ -276,20 +284,22 @@ function InvitationSettingsDialog({
             onChange={(event) => setHours(event.target.value)}
           />
           <p className="text-xs text-muted-foreground">
-            Between 1 and {max} hours.
+            {t("invitations:settingsDialog.hoursHint", {
+              max: formatNumber(max),
+            })}
           </p>
         </div>
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={update.isPending}>
-            Cancel
+            {t("common:actions.cancel")}
           </Button>
           <Button
             disabled={!valid || update.isPending}
             onClick={async () => {
               try {
                 await update.mutateAsync(parsed)
-                toast.success("Invitation lifetime updated.")
+                toast.success(t("invitations:settingsDialog.updatedToast"))
                 onOpenChange(false)
               } catch (error) {
                 toast.error(normalizeError(error).detail)
@@ -299,10 +309,10 @@ function InvitationSettingsDialog({
             {update.isPending ? (
               <>
                 <Loader2 className="size-4 animate-spin" />
-                Saving…
+                {t("common:actions.saving")}
               </>
             ) : (
-              "Save"
+              t("common:actions.save")
             )}
           </Button>
         </DialogFooter>
@@ -312,6 +322,7 @@ function InvitationSettingsDialog({
 }
 
 export function InvitationsPage() {
+  const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const [createOpen, setCreateOpen] = React.useState(false)
   const [settingsOpen, setSettingsOpen] = React.useState(false)
@@ -349,21 +360,21 @@ export function InvitationsPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Invitations"
-        description="Invite employees by email. Each invitation carries its own expiry snapshot and optional roles."
-        crumbs={[{ label: "Invitations" }]}
+        title={t("invitations:title")}
+        description={t("invitations:description")}
+        crumbs={[{ label: t("invitations:title") }]}
         actions={
           <>
             <Can permission="invitations.manage_settings">
               <Button variant="outline" onClick={() => setSettingsOpen(true)}>
                 <Settings2 className="size-4" />
-                Invitation settings
+                {t("invitations:settingsButton")}
               </Button>
             </Can>
             <Can permission="invitations.create_invitation">
               <Button onClick={() => setCreateOpen(true)}>
                 <Plus className="size-4" />
-                Invite employee
+                {t("invitations:inviteEmployee")}
               </Button>
             </Can>
           </>
@@ -375,17 +386,17 @@ export function InvitationsPage() {
           <SearchInput
             value={search}
             onChange={(value) => updateParams({ search: value || undefined })}
-            placeholder="Email, name or employee code…"
-            label="Search invitations"
+            placeholder={t("invitations:searchPlaceholder")}
+            label={t("invitations:searchLabel")}
           />
           <FilterSelect
-            label="Filter by status"
-            placeholder="Status"
+            label={t("invitations:filterStatusA11y")}
+            placeholder={t("common:labels.status")}
             value={status ?? undefined}
             onChange={(value) => updateParams({ status: value })}
             options={INVITATION_STATUSES.map((item) => ({
               value: item.value,
-              label: item.label,
+              label: enumLabel("invitation", item.value, item.label),
             }))}
           />
         </Toolbar>
@@ -397,19 +408,21 @@ export function InvitationsPage() {
         ) : rows.length === 0 ? (
           <EmptyState
             icon={Mail}
-            title="No invitations"
-            description="Invite an employee to create their account."
+            title={t("invitations:emptyTitle")}
+            description={t("invitations:emptyDescription")}
           />
         ) : (
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Recipient</TableHead>
-                <TableHead>Roles</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Expires</TableHead>
-                <TableHead>Sent</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead>{t("invitations:column.recipient")}</TableHead>
+                <TableHead>{t("invitations:column.roles")}</TableHead>
+                <TableHead>{t("invitations:column.status")}</TableHead>
+                <TableHead>{t("invitations:column.expires")}</TableHead>
+                <TableHead>{t("invitations:column.sent")}</TableHead>
+                <TableHead className="text-right">
+                  {t("invitations:column.actions")}
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -426,7 +439,9 @@ export function InvitationsPage() {
                   <TableCell>
                     <div className="flex flex-wrap gap-1">
                       {invitation.roles.length === 0 ? (
-                        <span className="text-xs text-muted-foreground">None</span>
+                        <span className="text-xs text-muted-foreground">
+                          {t("common:labels.none")}
+                        </span>
                       ) : (
                         invitation.roles.map((role) => (
                           <Badge key={role.id} variant="outline">
@@ -438,7 +453,7 @@ export function InvitationsPage() {
                   </TableCell>
                   <TableCell>
                     <Badge variant={STATUS_VARIANT[invitation.status]}>
-                      {invitation.status}
+                      {enumLabel("invitation", invitation.status)}
                     </Badge>
                   </TableCell>
                   <TableCell className="text-sm text-muted-foreground">
@@ -446,7 +461,7 @@ export function InvitationsPage() {
                   </TableCell>
                   <TableCell className="text-sm text-muted-foreground">
                     {invitation.last_sent_at
-                      ? `${formatDateTime(invitation.last_sent_at)} · ${invitation.send_count}×`
+                      ? `${formatDateTime(invitation.last_sent_at)} · ${formatNumber(invitation.send_count)}×`
                       : "—"}
                   </TableCell>
                   <TableCell className="text-right">
@@ -460,14 +475,16 @@ export function InvitationsPage() {
                             onClick={async () => {
                               try {
                                 await resend.mutateAsync(invitation.id)
-                                toast.success("Invitation re-sent.")
+                                toast.success(
+                                  t("invitations:resendToast"),
+                                )
                               } catch (error) {
                                 toast.error(normalizeError(error).detail)
                               }
                             }}
                           >
                             <Send className="size-4" />
-                            Resend
+                            {t("invitations:resend")}
                           </Button>
                         </Can>
                         <Can permission="invitations.cancel_invitation">
@@ -477,17 +494,21 @@ export function InvitationsPage() {
                             onClick={() => setCancelling(invitation)}
                           >
                             <XCircle className="size-4" />
-                            Cancel
+                            {t("invitations:cancelAction")}
                           </Button>
                         </Can>
                       </div>
                     ) : (
                       <span className="text-xs text-muted-foreground">
                         {invitation.accepted_at
-                          ? `Accepted ${formatDate(invitation.accepted_at)}`
+                          ? t("invitations:acceptedAt", {
+                              date: formatDate(invitation.accepted_at),
+                            })
                           : invitation.cancelled_at
-                            ? `Cancelled ${formatDate(invitation.cancelled_at)}`
-                            : "No actions"}
+                            ? t("invitations:cancelledAt", {
+                                date: formatDate(invitation.cancelled_at),
+                              })
+                            : t("invitations:noActions")}
                       </span>
                     )}
                   </TableCell>
@@ -526,26 +547,25 @@ export function InvitationsPage() {
         <ConfirmDialog
           open
           onOpenChange={(next) => !next && setCancelling(null)}
-          title="Cancel this invitation?"
+          title={t("invitations:cancelTitle")}
           destructive
-          confirmLabel="Cancel invitation"
+          confirmLabel={t("invitations:cancelConfirm")}
           pending={cancel.isPending}
           description={
             <>
               <p>
-                The link sent to <strong>{cancelling.email}</strong> stops working
-                immediately. The record is kept for audit purposes.
+                {t("invitations:cancelDescription1", {
+                  email: cancelling.email,
+                })}
               </p>
               <Separator className="my-2" />
-              <p className="text-xs">
-                You can send a new invitation to the same address afterwards.
-              </p>
+              <p className="text-xs">{t("invitations:cancelDescription2")}</p>
             </>
           }
           onConfirm={async () => {
             try {
               await cancel.mutateAsync(cancelling.id)
-              toast.success("Invitation cancelled.")
+              toast.success(t("invitations:cancelledToast"))
               setCancelling(null)
             } catch (error) {
               toast.error(normalizeError(error).detail)

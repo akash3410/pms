@@ -2,9 +2,12 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import { AlertCircle, KeyRound, Loader2 } from "lucide-react"
 import * as React from "react"
 import { useForm } from "react-hook-form"
+import { useTranslation } from "react-i18next"
 import { Link } from "react-router-dom"
 import { toast } from "sonner"
 import { z } from "zod"
+
+import i18n from "@/i18n"
 
 import { PageHeader } from "@/components/layout/page-header"
 import { Alert, AlertDescription } from "@/components/ui/misc"
@@ -22,22 +25,29 @@ import { normalizeError } from "@/lib/api/errors"
 
 const schema = z
   .object({
-    current_password: z.string().min(1, "Enter your current password."),
-    new_password: z.string().min(8, "Use at least 8 characters."),
-    confirm: z.string().min(1, "Confirm the new password."),
+    current_password: z
+      .string()
+      .min(1, { error: () => i18n.t("validation:currentPasswordRequired") }),
+    new_password: z
+      .string()
+      .min(8, { error: () => i18n.t("validation:atLeast8") }),
+    confirm: z
+      .string()
+      .min(1, { error: () => i18n.t("validation:confirmNewPassword") }),
   })
   .refine((values) => values.new_password === values.confirm, {
     path: ["confirm"],
-    message: "Passwords do not match.",
+    message: i18n.t("validation:passwordsDoNotMatch"),
   })
   .refine((values) => values.new_password !== values.current_password, {
     path: ["new_password"],
-    message: "Choose a password different from your current one.",
+    message: i18n.t("validation:differentPassword"),
   })
 
 type FormValues = z.infer<typeof schema>
 
 export function ChangePasswordPage() {
+  const { t } = useTranslation()
   const [formError, setFormError] = React.useState<string | null>(null)
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({})
   const [done, setDone] = React.useState(false)
@@ -57,7 +67,7 @@ export function ChangePasswordPage() {
       })
       setDone(true)
       form.reset()
-      toast.success("Password changed.")
+      toast.success(t("authentication:changePassword.successToast"))
     } catch (error) {
       const apiError = normalizeError(error)
       setFormError(apiError.detail)
@@ -68,12 +78,12 @@ export function ChangePasswordPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Change password"
-        description="Your other sessions stay valid until their refresh tokens expire or are revoked."
-        crumbs={[{ label: "Profile", to: "/profile" }, { label: "Password" }]}
+        title={t("authentication:changePassword.title")}
+        description={t("authentication:changePassword.description")}
+        crumbs={[{ label: t("navigation:breadcrumbs.profile"), to: "/profile" }, { label: t("navigation:breadcrumbs.password") }]}
         actions={
           <Button variant="outline" asChild>
-            <Link to="/profile">Back to profile</Link>
+            <Link to="/profile">{t("common:actions.backToProfile")}</Link>
           </Button>
         }
       />
@@ -82,17 +92,17 @@ export function ChangePasswordPage() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <KeyRound className="size-4 text-muted-foreground" />
-            Update your password
+            {t("authentication:changePassword.cardTitle")}
           </CardTitle>
           <CardDescription>
-            The backend applies Django's configured password validators.
+            {t("authentication:changePassword.cardDescription")}
           </CardDescription>
         </CardHeader>
         <CardContent>
           {done ? (
             <Alert variant="success">
               <AlertDescription>
-                Password updated. Use it the next time you sign in.
+                {t("authentication:changePassword.updated")}
               </AlertDescription>
             </Alert>
           ) : null}
@@ -107,7 +117,7 @@ export function ChangePasswordPage() {
 
             <PasswordField
               id="current_password"
-              label="Current password"
+              label={t("authentication:changePassword.current")}
               autoComplete="current-password"
               registration={form.register("current_password")}
               error={form.formState.errors.current_password?.message}
@@ -115,18 +125,18 @@ export function ChangePasswordPage() {
 
             <PasswordField
               id="new_password"
-              label="New password"
+              label={t("authentication:changePassword.new")}
               registration={form.register("new_password")}
               error={
                 form.formState.errors.new_password?.message ??
                 fieldErrors.new_password?.join(" ")
               }
-              hint="At least 8 characters. Avoid common or entirely numeric passwords."
+              hint={t("authentication:changePassword.hint")}
             />
 
             <PasswordField
               id="confirm"
-              label="Confirm new password"
+              label={t("authentication:changePassword.confirm")}
               registration={form.register("confirm")}
               error={form.formState.errors.confirm?.message}
             />
@@ -135,10 +145,10 @@ export function ChangePasswordPage() {
               {form.formState.isSubmitting ? (
                 <>
                   <Loader2 className="size-4 animate-spin" />
-                  Updating…
+                  {t("authentication:changePassword.updating")}
                 </>
               ) : (
-                "Update password"
+                t("authentication:changePassword.submit")
               )}
             </Button>
           </form>

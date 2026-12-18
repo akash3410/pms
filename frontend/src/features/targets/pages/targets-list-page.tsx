@@ -1,4 +1,5 @@
 import { CalendarDays, Plus, Settings2, Target } from "lucide-react"
+import { useTranslation } from "react-i18next"
 import { Link, useNavigate, useSearchParams } from "react-router-dom"
 
 import { Can } from "@/app/access"
@@ -24,7 +25,8 @@ import {
 import { TargetProgress } from "@/features/targets/components/target-progress"
 import { useTargets } from "@/features/targets/hooks"
 import type { TargetListParams } from "@/features/targets/types"
-import { formatDate, humanize } from "@/lib/format"
+import { enumLabel } from "@/i18n/labels"
+import { formatDate } from "@/lib/format"
 import {
   PERIOD_TYPES,
   type DepartmentCode,
@@ -32,6 +34,7 @@ import {
 } from "@/lib/api/types"
 
 export function TargetsListPage() {
+  const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
 
@@ -65,28 +68,28 @@ export function TargetsListPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Targets"
-        description="Per-employee production targets. New periods come only from recurring configurations — legacy periods stay readable — and achievement counts come from completion credits awarded when a department completes an order."
-        crumbs={[{ label: "Targets" }]}
+        title={t("targets:title")}
+        description={t("targets:description")}
+        crumbs={[{ label: t("targets:title") }]}
         actions={
           <>
             <Button variant="outline" size="sm" asChild>
               <Link to="/targets/holidays">
                 <CalendarDays className="size-4" />
-                Holidays
+                {t("targets:holidaysLink")}
               </Link>
             </Button>
             <Button variant="outline" size="sm" asChild>
               <Link to="/targets/configurations">
                 <Settings2 className="size-4" />
-                Configurations
+                {t("targets:configurations")}
               </Link>
             </Button>
             <Can permission="targets.manage_targets">
               <Button asChild>
                 <Link to="/targets/configurations">
                   <Plus className="size-4" />
-                  New configuration
+                  {t("targets:newConfiguration")}
                 </Link>
               </Button>
             </Can>
@@ -98,40 +101,40 @@ export function TargetsListPage() {
         <Toolbar>
           <div className="flex flex-1 flex-col gap-2 sm:flex-row sm:items-center">
             <FilterSelect
-              label="Filter by department"
-              placeholder="Department"
+              label={t("targets:filters.departmentA11y")}
+              placeholder={t("targets:filters.department")}
               value={params.department}
               onChange={(value) =>
                 updateParams({ department: value as DepartmentCode | undefined })
               }
               options={[
-                { value: "CUTTING", label: "Cutting" },
-                { value: "OPERATOR", label: "Operator" },
+                { value: "CUTTING", label: enumLabel("department", "CUTTING") },
+                { value: "OPERATOR", label: enumLabel("department", "OPERATOR") },
               ]}
             />
             <FilterSelect
-              label="Filter by period type"
-              placeholder="Period"
+              label={t("targets:filters.periodA11y")}
+              placeholder={t("targets:filters.period")}
               value={params.period_type}
               onChange={(value) =>
                 updateParams({ period_type: value as PeriodType | undefined })
               }
               options={PERIOD_TYPES.map((period) => ({
                 value: period.value,
-                label: period.label,
+                label: enumLabel("period", period.value),
               }))}
             />
             <FilterSelect
-              label="Sort targets"
-              placeholder="Sort"
+              label={t("targets:filters.sortA11y")}
+              placeholder={t("targets:filters.sort")}
               value={params.ordering}
-              allLabel="Newest first"
+              allLabel={t("targets:sorts.newest")}
               onChange={(value) => updateParams({ ordering: value })}
               options={[
-                { value: "start_date", label: "Start date ↑" },
-                { value: "-start_date", label: "Start date ↓" },
-                { value: "created_at", label: "Created ↑" },
-                { value: "-created_at", label: "Created ↓" },
+                { value: "start_date", label: t("targets:sorts.startDateAsc") },
+                { value: "-start_date", label: t("targets:sorts.startDateDesc") },
+                { value: "created_at", label: t("targets:sorts.createdAscDate") },
+                { value: "-created_at", label: t("targets:sorts.createdDescDate") },
               ]}
             />
             <ClearFiltersButton
@@ -148,18 +151,22 @@ export function TargetsListPage() {
         ) : rows.length === 0 ? (
           <EmptyState
             icon={Target}
-            title={hasFilters ? "No targets match these filters" : "No targets configured"}
+            title={
+              hasFilters
+                ? t("targets:emptyFilteredTitle")
+                : t("targets:emptyTitle")
+            }
             description={
               hasFilters
-                ? "Clear the filters to see all targets."
-                : "Create a recurring target configuration to start tracking an employee's expected output."
+                ? t("targets:emptyFilteredDescription")
+                : t("targets:emptyDescription")
             }
             action={
               <Can permission="targets.manage_targets">
                 <Button size="sm" asChild>
                   <Link to="/targets/configurations">
                     <Plus className="size-4" />
-                    New configuration
+                    {t("targets:newConfiguration")}
                   </Link>
                 </Button>
               </Can>
@@ -169,12 +176,16 @@ export function TargetsListPage() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Employee</TableHead>
-                <TableHead>Department</TableHead>
-                <TableHead>Period</TableHead>
-                <TableHead>Date range</TableHead>
-                <TableHead className="w-[180px]">Achievement</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead>{t("targets:column.employee")}</TableHead>
+                <TableHead>{t("targets:column.department")}</TableHead>
+                <TableHead>{t("targets:column.period")}</TableHead>
+                <TableHead>{t("targets:column.dateRange")}</TableHead>
+                <TableHead className="w-[180px]">
+                  {t("targets:column.achievement")}
+                </TableHead>
+                <TableHead className="text-right">
+                  {t("targets:column.actions")}
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -192,17 +203,19 @@ export function TargetsListPage() {
                     </p>
                   </TableCell>
                   <TableCell>
-                    <Badge variant="outline">{humanize(target.department)}</Badge>
+                    <Badge variant="outline">
+                      {enumLabel("department", target.department)}
+                    </Badge>
                   </TableCell>
                   <TableCell className="text-sm">
-                    {humanize(target.period_type)}
+                    {enumLabel("period", target.period_type)}
                     {target.is_managed ? (
                       <span className="block text-xs text-muted-foreground">
-                        Recurring
+                        {t("targets:recurring")}
                       </span>
                     ) : (
                       <span className="block text-xs text-muted-foreground">
-                        Legacy
+                        {t("targets:legacy")}
                       </span>
                     )}
                   </TableCell>
@@ -221,7 +234,7 @@ export function TargetsListPage() {
                       size="sm"
                       onClick={() => navigate(`/targets/${target.id}`)}
                     >
-                      View
+                      {t("targets:view")}
                     </Button>
                   </TableCell>
                 </TableRow>

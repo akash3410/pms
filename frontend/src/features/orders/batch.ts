@@ -7,6 +7,7 @@
  * (`ORD-1`, `ORD-1-2`, `ORD-1-3`, …), each of which stays within the backend's
  * 64-character limit and passes its order-number pattern.
  */
+import i18n from "@/i18n"
 
 /** Mirrors the backend's order-number contract (`apps/orders/serializers.py`). */
 export const ORDER_NUMBER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 _-]*$/
@@ -50,16 +51,17 @@ export function validateBatchOrderNumbers(
   numbers.forEach((raw, index) => {
     const value = raw.trim()
     if (!value) {
-      issues[index] = "Order number is required."
+      issues[index] = i18n.t("validation:orderNumberRequired")
       return
     }
     if (value.length > ORDER_NUMBER_MAX_LENGTH) {
-      issues[index] = `Order number must be at most ${ORDER_NUMBER_MAX_LENGTH} characters.`
+      issues[index] = i18n.t("validation:orderNumberMax", {
+        max: ORDER_NUMBER_MAX_LENGTH,
+      })
       return
     }
     if (!ORDER_NUMBER_PATTERN.test(value)) {
-      issues[index] =
-        "Use letters, digits, spaces, hyphens or underscores, starting with a letter or digit."
+      issues[index] = i18n.t("validation:orderNumberPattern")
       return
     }
     const group = seen.get(value)
@@ -70,7 +72,7 @@ export function validateBatchOrderNumbers(
   for (const indexes of seen.values()) {
     if (indexes.length < 2) continue
     for (const index of indexes) {
-      issues[index] = "This order number is used more than once in this batch."
+      issues[index] = i18n.t("validation:orderNumberDuplicate")
     }
   }
 
@@ -80,10 +82,10 @@ export function validateBatchOrderNumbers(
 /** Human-readable reason a file cannot be used as an order card, if any. */
 export function imageFileError(file: File): string | null {
   if (!ACCEPTED_IMAGE_TYPES.includes(file.type)) {
-    return "Choose a JPG, PNG or WebP image."
+    return i18n.t("validation:imageType")
   }
   if (file.size > MAX_IMAGE_BYTES) {
-    return "The image must be 10 MB or smaller."
+    return i18n.t("validation:imageTooLarge")
   }
   return null
 }

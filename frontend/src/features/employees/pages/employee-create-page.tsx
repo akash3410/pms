@@ -2,6 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import { AlertCircle, Loader2 } from "lucide-react"
 import * as React from "react"
 import { useForm } from "react-hook-form"
+import { useTranslation } from "react-i18next"
 import { Link, useNavigate } from "react-router-dom"
 import { toast } from "sonner"
 import { z } from "zod"
@@ -20,28 +21,42 @@ import {
 import { Input } from "@/components/ui/input"
 import { employeesApi } from "@/features/employees/api"
 import { useRoles } from "@/features/rbac/hooks"
+import i18n from "@/i18n"
 import { normalizeError } from "@/lib/api/errors"
 
 const schema = z.object({
   username: z
     .string()
     .trim()
-    .min(1, "Username is required.")
-    .max(150, "At most 150 characters.")
-    .regex(
-      /^[\w.@+-]+$/,
-      "Use letters, digits and @ . + - _ only (Django username rules).",
-    ),
-  password: z.string().min(8, "Use at least 8 characters."),
-  full_name: z.string().trim().min(1, "Full name is required.").max(150),
-  employee_code: z.string().trim().min(1, "Employee code is required.").max(40),
+    .min(1, { error: () => i18n.t("validation:usernameRequired") })
+    .max(150, { error: () => i18n.t("validation:max150") })
+    .regex(/^[\w.@+-]+$/, {
+      error: () => i18n.t("validation:usernamePattern"),
+    }),
+  password: z
+    .string()
+    .min(8, { error: () => i18n.t("validation:atLeast8") }),
+  full_name: z
+    .string()
+    .trim()
+    .min(1, { error: () => i18n.t("validation:fullNameIsRequired") })
+    .max(150),
+  employee_code: z
+    .string()
+    .trim()
+    .min(1, { error: () => i18n.t("validation:employeeCodeRequired") })
+    .max(40),
   role_ids: z.array(z.string()),
-  email: z.union([z.literal(""), z.email("Enter a valid email address.")]),
+  email: z.union([
+    z.literal(""),
+    z.email({ error: () => i18n.t("validation:invalidEmail") }),
+  ]),
 })
 
 type FormValues = z.infer<typeof schema>
 
 export function EmployeeCreatePage() {
+  const { t } = useTranslation()
   const navigate = useNavigate()
   const [formError, setFormError] = React.useState<string | null>(null)
   const roles = useRoles({ page_size: 200, is_active: true, ordering: "name" })
@@ -71,7 +86,9 @@ export function EmployeeCreatePage() {
         roles: values.role_ids,
         email: values.email,
       })
-      toast.success(`${employee.full_name} created.`)
+      toast.success(
+        t("employees:create.createdToast", { name: employee.full_name }),
+      )
       navigate(`/employees/${employee.id}`, { replace: true })
     } catch (error) {
       const apiError = normalizeError(error)
@@ -90,12 +107,15 @@ export function EmployeeCreatePage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="New employee"
-        description="Creates an account immediately with a password you set. Business roles come from Dynamic RBAC and can be combined."
-        crumbs={[{ label: "Employees", to: "/employees" }, { label: "New" }]}
+        title={t("employees:create.title")}
+        description={t("employees:create.description")}
+        crumbs={[
+          { label: t("employees:title"), to: "/employees" },
+          { label: t("employees:create.crumbNew") },
+        ]}
         actions={
           <Button variant="outline" asChild>
-            <Link to="/employees">Cancel</Link>
+            <Link to="/employees">{t("common:actions.cancel")}</Link>
           </Button>
         }
       />
@@ -103,9 +123,9 @@ export function EmployeeCreatePage() {
       <form onSubmit={onSubmit} className="grid gap-5 lg:grid-cols-[1.4fr_1fr]" noValidate>
         <Card>
           <CardHeader>
-            <CardTitle>Account details</CardTitle>
+            <CardTitle>{t("employees:create.accountTitle")}</CardTitle>
             <CardDescription>
-              The username and employee code must be unique.
+              {t("employees:create.accountDescription")}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -119,7 +139,7 @@ export function EmployeeCreatePage() {
             <FormGrid>
               <FormField
                 id="full_name"
-                label="Full name"
+                label={t("employees:create.fullName")}
                 required
                 error={form.formState.errors.full_name?.message}
               >
@@ -128,17 +148,21 @@ export function EmployeeCreatePage() {
 
               <FormField
                 id="employee_code"
-                label="Employee code"
+                label={t("employees:create.employeeCode")}
                 required
                 error={form.formState.errors.employee_code?.message}
-                description="Stored upper-case."
+                description={t("employees:create.employeeCodeHint")}
               >
-                <Input id="employee_code" placeholder="EMP-001" {...form.register("employee_code")} />
+                <Input
+                  id="employee_code"
+                  placeholder={t("employees:create.employeeCodePlaceholder")}
+                  {...form.register("employee_code")}
+                />
               </FormField>
 
               <FormField
                 id="username"
-                label="Username"
+                label={t("employees:create.username")}
                 required
                 error={form.formState.errors.username?.message}
               >
@@ -147,10 +171,10 @@ export function EmployeeCreatePage() {
 
               <FormField
                 id="password"
-                label="Initial password"
+                label={t("employees:create.password")}
                 required
                 error={form.formState.errors.password?.message}
-                description="Share it securely; the employee can change it after signing in."
+                description={t("employees:create.passwordHint")}
               >
                 <Input
                   id="password"
@@ -162,19 +186,20 @@ export function EmployeeCreatePage() {
 
               <FormField
                 id="email"
-                label="Email address"
+                label={t("employees:create.email")}
                 error={form.formState.errors.email?.message}
-                description="Optional, but required for email invitations and password resets."
+                description={t("employees:create.emailHint")}
               >
                 <Input id="email" type="email" {...form.register("email")} />
               </FormField>
             </FormGrid>
 
             <fieldset className="space-y-2">
-              <legend className="text-sm font-medium">Roles</legend>
+              <legend className="text-sm font-medium">
+                {t("employees:create.roles")}
+              </legend>
               <p className="text-xs text-muted-foreground">
-                Assign one or more Dynamic Roles. System and custom roles are all
-                listed; none is required, but an account with no role has no access.
+                {t("employees:create.rolesDescription")}
               </p>
               {form.formState.errors.role_ids?.message ? (
                 <p role="alert" className="text-xs font-medium text-destructive">
@@ -182,14 +207,18 @@ export function EmployeeCreatePage() {
                 </p>
               ) : null}
               {roles.isPending ? (
-                <p className="text-xs text-muted-foreground">Loading roles…</p>
+                <p className="text-xs text-muted-foreground">
+                  {t("employees:create.loadingRoles")}
+                </p>
               ) : roles.isError ? (
                 <p role="alert" className="text-xs text-destructive">
-                  Could not load roles. {normalizeError(roles.error).detail}
+                  {t("employees:create.loadRolesError", {
+                    detail: normalizeError(roles.error).detail,
+                  })}
                 </p>
               ) : (roles.data?.results ?? []).length === 0 ? (
                 <p className="text-xs text-muted-foreground">
-                  No active roles are available. Create one under Roles first.
+                  {t("employees:create.noRoles")}
                 </p>
               ) : (
                 <div className="max-h-48 space-y-1.5 overflow-y-auto rounded-lg border border-border p-2">
@@ -236,33 +265,23 @@ export function EmployeeCreatePage() {
 
         <Card className="h-fit">
           <CardHeader>
-            <CardTitle>What the backend does</CardTitle>
+            <CardTitle>{t("employees:create.backendTitle")}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3 text-sm text-muted-foreground">
             <ul className="list-disc space-y-2 pl-4">
-              <li>
-                Each selected Role is assigned through Dynamic RBAC
-                (<code>UserRole</code>), with assignment history preserved.
-              </li>
-              <li>
-                System roles also create their department membership so the
-                employee can be assigned production work.
-              </li>
-              <li>
-                An email verification message is queued when an address is provided.
-              </li>
-              <li>
-                The account is audited as <code>user.created</code>.
-              </li>
+              <li>{t("employees:create.backendBullet1")}</li>
+              <li>{t("employees:create.backendBullet2")}</li>
+              <li>{t("employees:create.backendBullet3")}</li>
+              <li>{t("employees:create.backendBullet4")}</li>
             </ul>
             <Button type="submit" className="w-full" disabled={form.formState.isSubmitting}>
               {form.formState.isSubmitting ? (
                 <>
                   <Loader2 className="size-4 animate-spin" />
-                  Creating…
+                  {t("employees:create.creating")}
                 </>
               ) : (
-                "Create employee"
+                t("employees:create.submit")
               )}
             </Button>
           </CardContent>

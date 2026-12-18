@@ -1,0 +1,43 @@
+{
+  "title": "My work",
+  "subtitle": "Assigned to you",
+  "loading": "Loading your work…",
+  "errorTitle": "Could not load your assignments",
+  "identityUnavailable": "Your identity is unavailable",
+  "identityUnavailableDescription": "Sign in again to load your assignments.",
+  "refresh": "Refresh",
+  "refreshA11y": "Refresh my work",
+  "kpi": {
+    "assigned": "Assigned to you",
+    "awaiting": "Awaiting action",
+    "awaitingHint": "Orders with a department still pending",
+    "departments": "Departments",
+    "departmentsHint": "Derived from your current order assignments"
+  },
+  "scope": {
+    "active": "Active",
+    "all": "All",
+    "show": "Show {{scope}} work"
+  },
+  "selectOrder": "Select order {{number}}",
+  "openOrder": "Open order {{number}}",
+  "includeInBulk": "Include in bulk action",
+  "updated": "Updated {{date}}",
+  "selectAllAssignments": "Select all assignments on this page",
+  "selectAllCount": "Select all {{count}}",
+  "bulkUpdateStatus": "Bulk update status",
+  "bulkAssign": "Bulk assign",
+  "emptyActiveTitle": "Nothing waiting for you",
+  "emptyActiveDescription": "All of your assigned department work is completed.",
+  "emptyAllTitle": "No assignments",
+  "emptyAllDescription": "You have not been assigned to any order yet.",
+  "truncatedNote": "This view shows the {{shown}} most recently updated orders among the {{total}} you may access. Use the orders tab for the complete, filterable history.",
+  "description": "Orders assigned to you. Completing a department here credits your target exactly as the backend dictates.",
+  "loadingIdentity": "Loading your assignments…",
+  "allOrders": "All orders",
+  "cardTitle": "Your assignments",
+  "cardDescription": "Only the department(s) you are assigned to can be completed by you.",
+  "details": "Details",
+  "complete": "Complete",
+  "markedCompleted": "Order {{number}} marked completed."
+}

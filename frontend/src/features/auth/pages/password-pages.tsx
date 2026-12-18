@@ -16,8 +16,11 @@ import {
 } from "lucide-react"
 import * as React from "react"
 import { useForm, type UseFormRegisterReturn } from "react-hook-form"
+import { useTranslation } from "react-i18next"
 import { Link, useSearchParams } from "react-router-dom"
 import { z } from "zod"
+
+import i18n from "@/i18n"
 
 import { FieldMessage } from "@/components/feedback/states"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/misc"
@@ -32,11 +35,16 @@ import { normalizeError } from "@/lib/api/errors"
 /* Forgot password                                                            */
 /* -------------------------------------------------------------------------- */
 const forgotSchema = z.object({
-  email: z.string().trim().min(1, "Enter your email address.").email("Enter a valid email address."),
+  email: z
+    .string()
+    .trim()
+    .min(1, { error: () => i18n.t("validation:emailRequired") })
+    .email({ error: () => i18n.t("validation:invalidEmail") }),
 })
 type ForgotValues = z.infer<typeof forgotSchema>
 
 export function ForgotPasswordPage() {
+  const { t } = useTranslation()
   const [sent, setSent] = React.useState(false)
   const [formError, setFormError] = React.useState<string | null>(null)
   const form = useForm<ForgotValues>({
@@ -57,20 +65,19 @@ export function ForgotPasswordPage() {
   if (sent) {
     return (
       <AuthLayout
-        title="Check your inbox"
-        description="If an account exists for that address, a password reset link is on its way."
+        title={t("authentication:forgot.sentTitleWeb")}
+        description={t("authentication:forgot.sentDescriptionWeb")}
         footer={
           <Link to="/login" className="font-medium text-primary hover:underline">
-            Back to sign in
+            {t("common:actions.backToSignIn")}
           </Link>
         }
       >
         <Alert variant="success">
           <MailCheck />
-          <AlertTitle>Request received</AlertTitle>
+          <AlertTitle>{t("authentication:forgot.requestReceived")}</AlertTitle>
           <AlertDescription>
-            The link expires according to the system configuration. If you do not
-            receive it, ask an administrator to confirm your email address.
+            {t("authentication:forgot.requestDescription")}
           </AlertDescription>
         </Alert>
       </AuthLayout>
@@ -79,11 +86,11 @@ export function ForgotPasswordPage() {
 
   return (
     <AuthLayout
-      title="Reset your password"
-      description="Enter the email address associated with your account."
+      title={t("authentication:forgot.webTitle")}
+      description={t("authentication:forgot.webDescription")}
       footer={
         <Link to="/login" className="font-medium text-primary hover:underline">
-          Back to sign in
+          {t("common:actions.backToSignIn")}
         </Link>
       }
     >
@@ -95,13 +102,13 @@ export function ForgotPasswordPage() {
           </Alert>
         ) : null}
         <div className="space-y-1.5">
-          <Label htmlFor="email">Email address</Label>
+          <Label htmlFor="email">{t("authentication:forgot.email")}</Label>
           <Input
             id="email"
             type="email"
             autoComplete="email"
             autoFocus
-            placeholder="you@company.com"
+            placeholder={t("authentication:login.identifierPlaceholder")}
             aria-invalid={Boolean(form.formState.errors.email)}
             {...form.register("email")}
           />
@@ -111,10 +118,10 @@ export function ForgotPasswordPage() {
           {form.formState.isSubmitting ? (
             <>
               <Loader2 className="size-4 animate-spin" />
-              Sending…
+              {t("authentication:forgot.sending")}
             </>
           ) : (
-            "Send reset link"
+            t("authentication:forgot.submit")
           )}
         </Button>
       </form>
@@ -140,6 +147,7 @@ export function PasswordField({
   autoComplete?: string
   hint?: string
 }) {
+  const { t } = useTranslation()
   const [visible, setVisible] = React.useState(false)
   return (
     <div className="space-y-1.5">
@@ -157,7 +165,7 @@ export function PasswordField({
           type="button"
           onClick={() => setVisible((value) => !value)}
           className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
-          aria-label={visible ? "Hide password" : "Show password"}
+          aria-label={visible ? t("authentication:passwordField.hide") : t("authentication:passwordField.show")}
         >
           {visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
         </button>
@@ -173,16 +181,21 @@ export function PasswordField({
 /* -------------------------------------------------------------------------- */
 const passwordSchema = z
   .object({
-    password: z.string().min(8, "Use at least 8 characters."),
-    confirm: z.string().min(1, "Confirm the new password."),
+    password: z
+      .string()
+      .min(8, { error: () => i18n.t("validation:atLeast8") }),
+    confirm: z
+      .string()
+      .min(1, { error: () => i18n.t("validation:confirmNewPassword") }),
   })
   .refine((values) => values.password === values.confirm, {
     path: ["confirm"],
-    message: "Passwords do not match.",
+    message: i18n.t("validation:passwordsDoNotMatch"),
   })
 type PasswordValues = z.infer<typeof passwordSchema>
 
 export function ResetPasswordPage() {
+  const { t } = useTranslation()
   const [params] = useSearchParams()
   const token = params.get("token") ?? ""
   const [done, setDone] = React.useState(false)
@@ -209,15 +222,15 @@ export function ResetPasswordPage() {
 
   if (!token) {
     return (
-      <AuthLayout title="Invalid reset link" description="This link is missing its token.">
+      <AuthLayout title={t("authentication:reset.invalidTitle")} description={t("authentication:reset.invalidDescription")}>
         <Alert variant="destructive">
           <AlertCircle />
           <AlertDescription>
-            Request a new password reset email and use the link it contains.
+            {t("authentication:reset.invalidAlert")}
           </AlertDescription>
         </Alert>
         <Button asChild className="w-full">
-          <Link to="/forgot-password">Request a new link</Link>
+          <Link to="/forgot-password">{t("authentication:reset.requestNew")}</Link>
         </Button>
       </AuthLayout>
     )
@@ -226,22 +239,22 @@ export function ResetPasswordPage() {
   if (done) {
     return (
       <AuthLayout
-        title="Password updated"
-        description="Your new password is active. Sign in to continue."
+        title={t("authentication:reset.doneTitleWeb")}
+        description={t("authentication:reset.doneDescriptionWeb")}
       >
         <Alert variant="success">
           <CheckCircle2 />
-          <AlertDescription>You can now use your new password.</AlertDescription>
+          <AlertDescription>{t("authentication:reset.doneAlert")}</AlertDescription>
         </Alert>
         <Button asChild className="w-full">
-          <Link to="/login">Go to sign in</Link>
+          <Link to="/login">{t("common:actions.goToSignIn")}</Link>
         </Button>
       </AuthLayout>
     )
   }
 
   return (
-    <AuthLayout title="Choose a new password" description="Enter and confirm your new password.">
+    <AuthLayout title={t("authentication:reset.chooseTitle")} description={t("authentication:reset.chooseDescription")}>
       <form onSubmit={onSubmit} className="space-y-4" noValidate>
         {formError ? (
           <Alert variant="destructive">
@@ -251,7 +264,7 @@ export function ResetPasswordPage() {
         ) : null}
         <PasswordField
           id="password"
-          label="New password"
+          label={t("authentication:reset.newPassword")}
           registration={form.register("password")}
           error={form.formState.errors.password?.message}
         />
@@ -260,7 +273,7 @@ export function ResetPasswordPage() {
         ) : null}
         <PasswordField
           id="confirm"
-          label="Confirm password"
+          label={t("authentication:reset.confirmPassword")}
           registration={form.register("confirm")}
           error={form.formState.errors.confirm?.message}
         />
@@ -268,10 +281,10 @@ export function ResetPasswordPage() {
           {form.formState.isSubmitting ? (
             <>
               <Loader2 className="size-4 animate-spin" />
-              Saving…
+              {t("common:actions.saving")}
             </>
           ) : (
-            "Set new password"
+            t("authentication:reset.setNew")
           )}
         </Button>
       </form>
@@ -283,6 +296,7 @@ export function ResetPasswordPage() {
 /* Invitation acceptance                                                      */
 /* -------------------------------------------------------------------------- */
 export function AcceptInvitationPage() {
+  const { t } = useTranslation()
   const [params] = useSearchParams()
   const token = params.get("token") ?? ""
   const [done, setDone] = React.useState(false)
@@ -306,14 +320,12 @@ export function AcceptInvitationPage() {
   if (!token) {
     return (
       <AuthLayout
-        title="Invitation link incomplete"
-        description="This invitation link is missing its token."
+        title={t("authentication:accept.incompleteTitle")}
+        description={t("authentication:accept.incompleteDescription")}
       >
         <Alert variant="destructive">
           <AlertCircle />
-          <AlertDescription>
-            Ask an administrator to resend your invitation.
-          </AlertDescription>
+          <AlertDescription>{t("authentication:accept.incompleteAlert")}</AlertDescription>
         </Alert>
       </AuthLayout>
     )
@@ -322,15 +334,15 @@ export function AcceptInvitationPage() {
   if (done) {
     return (
       <AuthLayout
-        title="Welcome to POMS"
-        description="Your account is active."
+        title={t("authentication:accept.welcomeTitle")}
+        description={t("authentication:accept.welcomeDescription")}
       >
         <Alert variant="success">
           <CheckCircle2 />
-          <AlertDescription>Sign in with your email and new password.</AlertDescription>
+          <AlertDescription>{t("authentication:accept.welcomeAlert")}</AlertDescription>
         </Alert>
         <Button asChild className="w-full">
-          <Link to="/login">Go to sign in</Link>
+          <Link to="/login">{t("common:actions.goToSignIn")}</Link>
         </Button>
       </AuthLayout>
     )
@@ -338,11 +350,11 @@ export function AcceptInvitationPage() {
 
   return (
     <AuthLayout
-      title="Accept your invitation"
-      description="Choose a password to activate your POMS account."
+      title={t("authentication:accept.title")}
+      description={t("authentication:accept.webDescription")}
       footer={
         <Link to="/login" className="font-medium text-primary hover:underline">
-          Back to sign in
+          {t("common:actions.backToSignIn")}
         </Link>
       }
     >
@@ -355,13 +367,13 @@ export function AcceptInvitationPage() {
         ) : null}
         <PasswordField
           id="password"
-          label="Password"
+          label={t("authentication:accept.password")}
           registration={form.register("password")}
           error={form.formState.errors.password?.message}
         />
         <PasswordField
           id="confirm"
-          label="Confirm password"
+          label={t("authentication:accept.confirmPassword")}
           registration={form.register("confirm")}
           error={form.formState.errors.confirm?.message}
         />
@@ -369,10 +381,10 @@ export function AcceptInvitationPage() {
           {form.formState.isSubmitting ? (
             <>
               <Loader2 className="size-4 animate-spin" />
-              Activating…
+              {t("authentication:accept.activating")}
             </>
           ) : (
-            "Activate account"
+            t("authentication:accept.submit")
           )}
         </Button>
       </form>
@@ -384,6 +396,7 @@ export function AcceptInvitationPage() {
 /* Email verification                                                         */
 /* -------------------------------------------------------------------------- */
 export function VerifyEmailPage() {
+  const { t } = useTranslation()
   const [params] = useSearchParams()
   const token = params.get("token") ?? ""
   const [state, setState] = React.useState<"pending" | "success" | "error">("pending")
@@ -392,7 +405,7 @@ export function VerifyEmailPage() {
   React.useEffect(() => {
     if (!token) {
       setState("error")
-      setMessage("This verification link is missing its token.")
+      setMessage(t("authentication:verify.missingToken"))
       return
     }
     let cancelled = false
@@ -414,29 +427,29 @@ export function VerifyEmailPage() {
   }, [token])
 
   return (
-    <AuthLayout title="Email verification">
+    <AuthLayout title={t("authentication:verify.title")}>
       {state === "pending" ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="size-4 animate-spin" />
-          Verifying your email address…
+          {t("authentication:verify.pending")}
         </div>
       ) : null}
       {state === "success" ? (
         <Alert variant="success">
           <CheckCircle2 />
-          <AlertTitle>Verified</AlertTitle>
+          <AlertTitle>{t("authentication:verify.verifiedTitle")}</AlertTitle>
           <AlertDescription>{message}</AlertDescription>
         </Alert>
       ) : null}
       {state === "error" ? (
         <Alert variant="destructive">
           <AlertCircle />
-          <AlertTitle>Verification failed</AlertTitle>
+          <AlertTitle>{t("authentication:verify.failedTitle")}</AlertTitle>
           <AlertDescription>{message}</AlertDescription>
         </Alert>
       ) : null}
       <Button asChild className="w-full">
-        <Link to="/login">Continue to sign in</Link>
+        <Link to="/login">{t("authentication:verify.continue")}</Link>
       </Button>
     </AuthLayout>
   )

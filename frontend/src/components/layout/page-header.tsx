@@ -1,5 +1,6 @@
 import { ChevronRight } from "lucide-react"
 import * as React from "react"
+import { useTranslation } from "react-i18next"
 import { Link } from "react-router-dom"
 
 import { cn } from "@/lib/utils"
@@ -10,9 +11,10 @@ export interface Crumb {
 }
 
 export function Breadcrumbs({ items }: { items: Crumb[] }) {
+  const { t } = useTranslation()
   if (items.length === 0) return null
   return (
-    <nav aria-label="Breadcrumb">
+    <nav aria-label={t("common:accessibility.breadcrumb")}>
       <ol className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
         {items.map((item, index) => {
           const isLast = index === items.length - 1

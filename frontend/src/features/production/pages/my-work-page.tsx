@@ -1,5 +1,6 @@
 import { CheckCircle2, ClipboardList, Loader2, RefreshCw, Wrench } from "lucide-react"
 import * as React from "react"
+import { useTranslation } from "react-i18next"
 import { Link } from "react-router-dom"
 import { toast } from "sonner"
 
@@ -25,8 +26,9 @@ import {
   useUpdateOrderStatus,
 } from "@/features/orders/hooks"
 import type { Order } from "@/features/orders/types"
+import { enumLabel } from "@/i18n/labels"
 import { normalizeError } from "@/lib/api/errors"
-import { formatDateTime, humanize } from "@/lib/format"
+import { formatDateTime, formatNumber } from "@/lib/format"
 import type { DepartmentCode } from "@/lib/api/types"
 
 const PAGE_SIZE = 10
@@ -53,6 +55,7 @@ function CompleteButton({
   order: Order
   department: DepartmentCode
 }) {
+  const { t } = useTranslation()
   const mutation = useUpdateOrderStatus(order.id)
   const current =
     department === "CUTTING" ? order.cutting_status : order.operator_status
@@ -61,7 +64,7 @@ function CompleteButton({
     return (
       <Button variant="outline" size="sm" disabled>
         <CheckCircle2 className="size-4" />
-        Completed
+        {enumLabel("production", "COMPLETED")}
       </Button>
     )
   }
@@ -73,7 +76,9 @@ function CompleteButton({
       onClick={async () => {
         try {
           await mutation.mutateAsync({ status: "COMPLETED", department })
-          toast.success(`Order ${order.order_number} marked completed.`)
+          toast.success(
+            t("production:markedCompleted", { number: order.order_number }),
+          )
         } catch (error) {
           toast.error(normalizeError(error).detail)
         }
@@ -82,12 +87,12 @@ function CompleteButton({
       {mutation.isPending ? (
         <>
           <Loader2 className="size-4 animate-spin" />
-          Saving…
+          {t("common:actions.saving")}
         </>
       ) : (
         <>
           <CheckCircle2 className="size-4" />
-          Complete
+          {t("production:complete")}
         </>
       )}
     </Button>
@@ -95,6 +100,7 @@ function CompleteButton({
 }
 
 export function MyWorkPage() {
+  const { t } = useTranslation()
   const { user } = useSession()
   const { hasScope } = useAccess()
   const [scope, setScope] = React.useState<"active" | "all">("active")
@@ -106,15 +112,19 @@ export function MyWorkPage() {
     ordering: "-updated_at",
   })
 
-  if (!user) return <LoadingState label="Loading your assignments…" />
-  if (query.isPending) return <LoadingState label="Loading your work…" />
+  if (!user)
+    return <LoadingState label={t("production:loadingIdentity")} />
+  if (query.isPending) return <LoadingState label={t("production:loading")} />
   if (query.isError) {
     return (
       <div className="space-y-5">
-        <PageHeader title="My work" crumbs={[{ label: "My work" }]} />
+        <PageHeader
+          title={t("production:title")}
+          crumbs={[{ label: t("production:title") }]}
+        />
         <ErrorState
           error={query.error}
-          title="Could not load your assignments"
+          title={t("production:errorTitle")}
           onRetry={() => void query.refetch()}
         />
       </div>
@@ -148,14 +158,14 @@ export function MyWorkPage() {
 
   const myDepartmentLabels = Array.from(
     new Set(mine.flatMap((order) => myDepartments(order, user.id))),
-  ).map((department) => humanize(department))
+  ).map((department) => enumLabel("department", department))
 
   return (
     <div className="space-y-5">
       <PageHeader
-        title="My work"
-        description="Orders assigned to you. Completing a department here credits your target exactly as the backend dictates."
-        crumbs={[{ label: "My work" }]}
+        title={t("production:title")}
+        description={t("production:description")}
+        crumbs={[{ label: t("production:title") }]}
         actions={
           <>
             <Button
@@ -165,13 +175,13 @@ export function MyWorkPage() {
               disabled={query.isFetching}
             >
               <RefreshCw className={query.isFetching ? "size-4 animate-spin" : "size-4"} />
-              Refresh
+              {t("production:refresh")}
             </Button>
             {adminScope ? (
               <Button variant="outline" size="sm" asChild>
                 <Link to="/orders">
                   <ClipboardList className="size-4" />
-                  All orders
+                  {t("production:allOrders")}
                 </Link>
               </Button>
             ) : null}
@@ -183,29 +193,33 @@ export function MyWorkPage() {
         <Card>
           <CardContent className="py-1">
             <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-              Assigned to you
+              {t("production:kpi.assigned")}
             </p>
-            <p className="text-2xl font-semibold tabular">{mine.length}</p>
+            <p className="text-2xl font-semibold tabular">
+              {formatNumber(mine.length)}
+            </p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="py-1">
             <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-              Awaiting your action
+              {t("production:kpi.awaiting")}
             </p>
-            <p className="text-2xl font-semibold tabular">{pending}</p>
+            <p className="text-2xl font-semibold tabular">
+              {formatNumber(pending)}
+            </p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="py-1">
             <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-              Departments
+              {t("production:kpi.departments")}
             </p>
             <p className="text-sm font-medium">
               {myDepartmentLabels.join(" · ") || "—"}
             </p>
             <p className="text-xs text-muted-foreground">
-              Derived from your current order assignments
+              {t("production:kpi.departmentsHint")}
             </p>
           </CardContent>
         </Card>
@@ -215,9 +229,9 @@ export function MyWorkPage() {
         <CardHeader className="border-b border-border py-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <CardTitle>Your assignments</CardTitle>
+              <CardTitle>{t("production:cardTitle")}</CardTitle>
               <CardDescription>
-                Only the department(s) you are assigned to can be completed by you.
+                {t("production:cardDescription")}
               </CardDescription>
             </div>
             <Tabs
@@ -228,8 +242,10 @@ export function MyWorkPage() {
               }}
             >
               <TabsList>
-                <TabsTrigger value="active">Active</TabsTrigger>
-                <TabsTrigger value="all">All</TabsTrigger>
+                <TabsTrigger value="active">
+                  {t("production:scope.active")}
+                </TabsTrigger>
+                <TabsTrigger value="all">{t("production:scope.all")}</TabsTrigger>
               </TabsList>
             </Tabs>
           </div>
@@ -239,11 +255,15 @@ export function MyWorkPage() {
           {visible.length === 0 ? (
             <EmptyState
               icon={Wrench}
-              title={scope === "active" ? "Nothing waiting for you" : "No assignments"}
+              title={
+                scope === "active"
+                  ? t("production:emptyActiveTitle")
+                  : t("production:emptyAllTitle")
+              }
               description={
                 scope === "active"
-                  ? "All of your assigned department work is completed."
-                  : "You have not been assigned to any order yet."
+                  ? t("production:emptyActiveDescription")
+                  : t("production:emptyAllDescription")
               }
             />
           ) : (
@@ -261,13 +281,19 @@ export function MyWorkPage() {
                           {order.order_number}
                         </Link>
                         <p className="text-xs text-muted-foreground">
-                          Updated {formatDateTime(order.updated_at)}
+                          {t("production:updated", {
+                            date: formatDateTime(order.updated_at),
+                          })}
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
-                        <Badge variant="outline">{humanize(order.overall_status)}</Badge>
+                        <Badge variant="outline">
+                          {enumLabel("overall", order.overall_status)}
+                        </Badge>
                         <Button variant="outline" size="sm" asChild>
-                          <Link to={`/orders/${order.id}`}>Details</Link>
+                          <Link to={`/orders/${order.id}`}>
+                            {t("production:details")}
+                          </Link>
                         </Button>
                       </div>
                     </div>
@@ -285,7 +311,7 @@ export function MyWorkPage() {
                           >
                             <div className="space-y-1">
                               <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                                {department === "CUTTING" ? "Cutting" : "Operator"}
+                                {enumLabel("department", department)}
                               </p>
                               <ProductionStatusBadge status={status} />
                             </div>
@@ -314,9 +340,10 @@ export function MyWorkPage() {
       {query.data.count > query.data.results.length ? (
         <Alert>
           <AlertDescription>
-            This view shows the {query.data.results.length} most recently updated
-            orders among the {query.data.count} you may access. Use the orders list
-            for the complete, filterable history.
+            {t("production:truncatedNote", {
+              shown: formatNumber(query.data.results.length),
+              total: formatNumber(query.data.count),
+            })}
           </AlertDescription>
         </Alert>
       ) : null}

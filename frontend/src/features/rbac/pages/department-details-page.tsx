@@ -1,5 +1,6 @@
 import { ArrowLeft, Loader2, RefreshCw, UserMinus, UserPlus } from "lucide-react"
 import * as React from "react"
+import { useTranslation } from "react-i18next"
 import { Link, useParams } from "react-router-dom"
 import { toast } from "sonner"
 
@@ -43,6 +44,7 @@ import { normalizeError } from "@/lib/api/errors"
 import { formatDate, formatDateTime } from "@/lib/format"
 
 export function DepartmentDetailsPage() {
+  const { t } = useTranslation()
   const { departmentId } = useParams<{ departmentId: string }>()
   const { can } = useAccess()
   const query = useDepartment(departmentId)
@@ -70,21 +72,27 @@ export function DepartmentDetailsPage() {
   }, [query.data])
 
   if (!departmentId) {
-    return <ErrorState error={new Error("Missing department id")} title="Invalid department link" />
+    return (
+      <ErrorState
+        error={new Error(t("users:departmentDetails.invalidLink"))}
+        title={t("users:departmentDetails.invalidLink")}
+      />
+    )
   }
-  if (query.isPending) return <LoadingState label="Loading department…" />
+  if (query.isPending)
+    return <LoadingState label={t("users:departmentDetails.loading")} />;
   if (query.isError) {
     return (
       <div className="space-y-4">
         <Button variant="ghost" size="sm" asChild>
           <Link to="/admin/departments">
             <ArrowLeft className="size-4" />
-            Back to departments
+            {t("users:departmentDetails.backToDepartments")}
           </Link>
         </Button>
         <ErrorState
           error={query.error}
-          title="Could not load this department"
+          title={t("users:departmentDetails.loadError")}
           onRetry={() => void query.refetch()}
         />
       </div>
@@ -103,7 +111,7 @@ export function DepartmentDetailsPage() {
     setFormError(null)
     try {
       await update.mutateAsync({ name, description, is_production: isProduction })
-      toast.success("Department updated.")
+      toast.success(t("users:departmentDetails.updatedToast"))
     } catch (error) {
       setFormError(normalizeError(error).detail)
     }
@@ -113,7 +121,12 @@ export function DepartmentDetailsPage() {
     try {
       await update.mutateAsync({ is_active: !department.is_active })
       toast.success(
-        `Department ${department.code} ${department.is_active ? "deactivated" : "activated"}.`,
+        t(
+          department.is_active
+            ? "users:departmentDetails.deactivatedToast"
+            : "users:departmentDetails.activatedToast",
+          { code: department.code },
+        ),
       )
     } catch (error) {
       toast.error(normalizeError(error).detail)
@@ -123,12 +136,12 @@ export function DepartmentDetailsPage() {
   const submitMember = async (event: React.FormEvent) => {
     event.preventDefault()
     if (!selectedUser) {
-      toast.error("Select an employee to add.")
+      toast.error(t("users:departmentDetails.selectEmployeeError"))
       return
     }
     try {
       await addMember.mutateAsync({ userId: selectedUser, isPrimary: makePrimary })
-      toast.success("Member added.")
+      toast.success(t("users:departmentDetails.memberAddedToast"))
       setSelectedUser("")
       setMakePrimary(false)
     } catch (error) {
@@ -140,9 +153,11 @@ export function DepartmentDetailsPage() {
     <div className="space-y-5">
       <PageHeader
         title={department.name}
-        description={department.description || "No description provided."}
+        description={
+          department.description || t("users:departmentDetails.noDescription")
+        }
         crumbs={[
-          { label: "Departments", to: "/admin/departments" },
+          { label: t("users:departmentDetails.departments"), to: "/admin/departments" },
           { label: department.code },
         ]}
         actions={
@@ -150,7 +165,7 @@ export function DepartmentDetailsPage() {
             <Button variant="outline" size="sm" asChild>
               <Link to="/admin/departments">
                 <ArrowLeft className="size-4" />
-                Departments
+                {t("users:departmentDetails.departments")}
               </Link>
             </Button>
             <Button
@@ -160,7 +175,7 @@ export function DepartmentDetailsPage() {
               disabled={query.isFetching}
             >
               <RefreshCw className={query.isFetching ? "size-4 animate-spin" : "size-4"} />
-              Refresh
+              {t("users:departmentDetails.refresh")}
             </Button>
             {canManageDepartment ? (
               <Button
@@ -169,7 +184,9 @@ export function DepartmentDetailsPage() {
                 disabled={update.isPending}
                 onClick={() => void toggleActive()}
               >
-                {department.is_active ? "Deactivate" : "Activate"}
+                {department.is_active
+                  ? t("users:departmentDetails.deactivate")
+                  : t("users:departmentDetails.activate")}
               </Button>
             ) : null}
           </>
@@ -179,19 +196,23 @@ export function DepartmentDetailsPage() {
       <div className="flex flex-wrap items-center gap-2">
         <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{department.code}</code>
         <Badge variant={department.is_active ? "success" : "neutral"}>
-          {department.is_active ? "Active" : "Inactive"}
+          {department.is_active
+            ? t("users:departmentDetails.active")
+            : t("users:departmentDetails.inactive")}
         </Badge>
         <Badge variant={department.is_production ? "info" : "outline"}>
-          {department.is_production ? "Production" : "Support"}
+          {department.is_production
+            ? t("users:departmentDetails.production")
+            : t("users:departmentDetails.support")}
         </Badge>
       </div>
 
       <div className="grid gap-5 lg:grid-cols-[1fr_1.4fr]">
         <Card>
           <CardHeader>
-            <CardTitle>Department details</CardTitle>
+            <CardTitle>{t("users:departmentDetails.detailsTitle")}</CardTitle>
             <CardDescription>
-              The code cannot change. Deactivating keeps memberships and history intact.
+              {t("users:departmentDetails.detailsDescription")}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -202,7 +223,9 @@ export function DepartmentDetailsPage() {
             ) : null}
 
             <div className="space-y-1.5">
-              <Label htmlFor="dept-name">Name</Label>
+              <Label htmlFor="dept-name">
+                {t("users:departmentDetails.name")}
+              </Label>
               <Input
                 id="dept-name"
                 value={name}
@@ -212,7 +235,9 @@ export function DepartmentDetailsPage() {
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="dept-description">Description</Label>
+              <Label htmlFor="dept-description">
+                {t("users:departmentDetails.descriptionLabel")}
+              </Label>
               <Textarea
                 id="dept-description"
                 rows={2}
@@ -230,9 +255,11 @@ export function DepartmentDetailsPage() {
                 onCheckedChange={(checked) => setIsProduction(checked === true)}
               />
               <div>
-                <Label htmlFor="dept-production">Production department</Label>
+                <Label htmlFor="dept-production">
+                  {t("users:departmentDetails.productionLabel")}
+                </Label>
                 <p className="text-xs text-muted-foreground">
-                  Drives production reports, targets and order assignment rules.
+                  {t("users:departmentDetails.productionHint")}
                 </p>
               </div>
             </div>
@@ -242,27 +269,28 @@ export function DepartmentDetailsPage() {
                 {update.isPending ? (
                   <>
                     <Loader2 className="size-4 animate-spin" />
-                    Saving…
+                    {t("users:userAccess.saving")}
                   </>
                 ) : (
-                  "Save details"
+                  t("users:departmentDetails.saveDetails")
                 )}
               </Button>
             ) : null}
 
             <Separator />
             <p className="text-xs text-muted-foreground">
-              Created {formatDate(department.created_at)}
+              {t("users:departmentDetails.created", {
+                date: formatDate(department.created_at),
+              })}
             </p>
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader>
-            <CardTitle>Members</CardTitle>
+            <CardTitle>{t("users:departmentDetails.membersTitle")}</CardTitle>
             <CardDescription>
-              Departmental scope uses these memberships, including one optional
-              primary department per employee.
+              {t("users:departmentDetails.membersDescription")}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -277,10 +305,12 @@ export function DepartmentDetailsPage() {
                     onValueChange={setSelectedUser}
                     disabled={directory.isPending}
                   >
-                    <SelectTrigger aria-label="Employee to add">
+                    <SelectTrigger aria-label={t("users:departmentDetails.employeeToAdd")}>
                       <SelectValue
                         placeholder={
-                          directory.isPending ? "Loading employees…" : "Select an employee"
+                          directory.isPending
+                            ? t("users:departmentDetails.loadingEmployees")
+                            : t("users:departmentDetails.selectEmployee")
                         }
                       />
                     </SelectTrigger>
@@ -294,7 +324,7 @@ export function DepartmentDetailsPage() {
                   </Select>
                   <Button type="submit" size="sm" disabled={addMember.isPending}>
                     <UserPlus className="size-4" />
-                    Add
+                    {t("users:departmentDetails.add")}
                   </Button>
                 </div>
                 <div className="flex items-center gap-2">
@@ -304,13 +334,13 @@ export function DepartmentDetailsPage() {
                     onCheckedChange={(checked) => setMakePrimary(checked === true)}
                   />
                   <Label htmlFor="primary-membership" className="text-xs">
-                    Make this the employee's primary department
+                    {t("users:departmentDetails.primaryHint")}
                   </Label>
                 </div>
               </form>
             ) : (
               <p className="text-xs text-muted-foreground">
-                Adding or removing members requires <code>departments.manage_members</code>.
+                {t("users:departmentDetails.manageMembersRequires")}
               </p>
             )}
 
@@ -321,7 +351,7 @@ export function DepartmentDetailsPage() {
                 onCheckedChange={(checked) => setShowEnded(checked === true)}
               />
               <Label htmlFor="show-ended" className="text-xs">
-                Include ended memberships
+                {t("users:departmentDetails.includeEnded")}
               </Label>
             </div>
 
@@ -331,19 +361,21 @@ export function DepartmentDetailsPage() {
               <ErrorState error={members.error} onRetry={() => void members.refetch()} />
             ) : visibleMemberships.length === 0 ? (
               <EmptyState
-                title="No members"
-                description="Add an employee to make this department part of their access scope."
+                title={t("users:departmentDetails.emptyTitle")}
+                description={t("users:departmentDetails.emptyDescription")}
                 className="py-10"
               />
             ) : (
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Employee</TableHead>
-                    <TableHead>Primary</TableHead>
-                    <TableHead>Joined</TableHead>
-                    <TableHead>Ended</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
+                    <TableHead>{t("users:departmentDetails.column.employee")}</TableHead>
+                    <TableHead>{t("users:departmentDetails.column.primary")}</TableHead>
+                    <TableHead>{t("users:departmentDetails.column.joined")}</TableHead>
+                    <TableHead>{t("users:departmentDetails.column.ended")}</TableHead>
+                    <TableHead className="text-right">
+                      {t("users:departmentDetails.column.actions")}
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -359,7 +391,9 @@ export function DepartmentDetailsPage() {
                       </TableCell>
                       <TableCell>
                         {membership.is_primary ? (
-                          <Badge variant="info">Primary</Badge>
+                          <Badge variant="info">
+                            {t("users:departmentDetails.primary")}
+                          </Badge>
                         ) : (
                           <span className="text-xs text-muted-foreground">—</span>
                         )}
@@ -381,13 +415,17 @@ export function DepartmentDetailsPage() {
                                 onClick={async () => {
                                   try {
                                     await setPrimary.mutateAsync(membership.id)
-                                    toast.success("Primary department updated.")
+                                    toast.success(
+                                      t(
+                                        "users:departmentDetails.primaryUpdatedToast",
+                                      ),
+                                    )
                                   } catch (error) {
                                     toast.error(normalizeError(error).detail)
                                   }
                                 }}
                               >
-                                Set primary
+                                {t("users:departmentDetails.setPrimary")}
                               </Button>
                             ) : null}
                             <Button
@@ -396,7 +434,7 @@ export function DepartmentDetailsPage() {
                               onClick={() => setEnding(membership)}
                             >
                               <UserMinus className="size-4" />
-                              End
+                              {t("users:departmentDetails.end")}
                             </Button>
                           </div>
                         ) : null}
@@ -414,23 +452,25 @@ export function DepartmentDetailsPage() {
         <ConfirmDialog
           open
           onOpenChange={(next) => !next && setEnding(null)}
-          title="End this membership?"
+          title={t("users:departmentDetails.endTitle")}
           destructive
-          confirmLabel="End membership"
+          confirmLabel={t("users:departmentDetails.endConfirm")}
           pending={endMembership.isPending}
           description={
             <>
               <p>
-                <strong>{ending.user_label}</strong> loses departmental scope for{" "}
-                {department.name}. Historical orders and credits are unaffected.
+                {t("users:departmentDetails.endDescriptionName", {
+                  name: ending.user_label,
+                  department: department.name,
+                })}
               </p>
-              <p>The membership row is closed, never deleted.</p>
+              <p>{t("users:departmentDetails.endDescriptionRow")}</p>
             </>
           }
           onConfirm={async () => {
             try {
               await endMembership.mutateAsync(ending.id)
-              toast.success("Membership ended.")
+              toast.success(t("users:departmentDetails.endedToast"))
               setEnding(null)
             } catch (error) {
               toast.error(normalizeError(error).detail)
@@ -440,7 +480,9 @@ export function DepartmentDetailsPage() {
       ) : null}
 
       <p className="text-xs text-muted-foreground">
-        Last updated {formatDateTime(department.updated_at)}
+        {t("users:departmentDetails.lastUpdated", {
+          date: formatDateTime(department.updated_at),
+        })}
       </p>
     </div>
   )

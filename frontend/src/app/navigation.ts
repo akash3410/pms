@@ -3,8 +3,8 @@
  *
  * Every entry declares the permission key(s) the backend enforces for that
  * screen, so the sidebar is generated from the user's *effective* access rather
- * than from a hardcoded role list. Backend permission keys are the exact strings
- * from `apps.rbac.constants.PERMISSION_CATALOGUE`.
+ * than from a hardcoded role list. `label` holds the translation key
+ * (`namespace:key`); consumers translate it with the active language.
  */
 import {
   Building2,
@@ -26,6 +26,7 @@ import {
 import type { LucideIcon } from "lucide-react"
 
 export interface NavItem {
+  /** Translation key, e.g. `navigation:items.dashboard`. */
   label: string
   to: string
   icon: LucideIcon
@@ -38,6 +39,7 @@ export interface NavItem {
 
 export interface NavSection {
   id: string
+  /** Translation key, e.g. `navigation:sections.operations`. */
   label: string
   items: NavItem[]
 }
@@ -45,37 +47,37 @@ export interface NavSection {
 export const NAV_SECTIONS: NavSection[] = [
   {
     id: "operations",
-    label: "Operations",
+    label: "navigation:sections.operations",
     items: [
       {
         // Every signed-in account gets a dashboard; the page itself decides
         // which widgets its permissions allow.
-        label: "Dashboard",
+        label: "navigation:items.dashboard",
         to: "/",
         icon: LayoutDashboard,
         permissions: [],
         end: true,
       },
       {
-        label: "Orders",
+        label: "navigation:items.orders",
         to: "/orders",
         icon: ClipboardList,
         permissions: ["orders.view_order"],
       },
       {
-        label: "Tasks",
+        label: "navigation:items.tasks",
         to: "/tasks",
         icon: Layers,
         permissions: ["tasks.view_tasks"],
       },
       {
-        label: "My work",
+        label: "navigation:items.myWork",
         to: "/production",
         icon: Workflow,
         permissions: ["production.update_status"],
       },
       {
-        label: "Employees",
+        label: "navigation:items.employees",
         to: "/employees",
         icon: Users,
         permissions: ["employees.view_employee"],
@@ -84,28 +86,28 @@ export const NAV_SECTIONS: NavSection[] = [
   },
   {
     id: "performance",
-    label: "Performance",
+    label: "navigation:sections.performance",
     items: [
       {
-        label: "Targets",
+        label: "navigation:items.targets",
         to: "/targets",
         icon: Target,
         permissions: ["targets.view_targets"],
       },
       {
-        label: "Target config",
+        label: "navigation:items.targetConfig",
         to: "/targets/configurations",
         icon: Target,
         permissions: ["targets.view_targets"],
       },
       {
-        label: "Holidays",
+        label: "navigation:items.holidays",
         to: "/targets/holidays",
         icon: CalendarDays,
         permissions: ["holidays.view_holidays"],
       },
       {
-        label: "Reports",
+        label: "navigation:items.reports",
         to: "/reports",
         icon: FileBarChart2,
         permissions: ["reports.view_reports"],
@@ -114,34 +116,34 @@ export const NAV_SECTIONS: NavSection[] = [
   },
   {
     id: "administration",
-    label: "Administration",
+    label: "navigation:sections.administration",
     items: [
       {
-        label: "Roles",
+        label: "navigation:items.roles",
         to: "/admin/roles",
         icon: ShieldCheck,
         permissions: ["roles.view_roles"],
       },
       {
-        label: "Permissions",
+        label: "navigation:items.permissions",
         to: "/admin/permissions",
         icon: ListChecks,
         permissions: ["permissions.view_permissions"],
       },
       {
-        label: "Departments",
+        label: "navigation:items.departments",
         to: "/admin/departments",
         icon: Building2,
         permissions: ["departments.view_departments"],
       },
       {
-        label: "Invitations",
+        label: "navigation:items.invitations",
         to: "/admin/invitations",
         icon: Mail,
         permissions: ["invitations.view_invitation"],
       },
       {
-        label: "Audit log",
+        label: "navigation:items.auditLog",
         to: "/admin/audit",
         icon: ScrollText,
         permissions: ["audit_logs.view_logs"],
@@ -150,16 +152,16 @@ export const NAV_SECTIONS: NavSection[] = [
   },
   {
     id: "system",
-    label: "System",
+    label: "navigation:sections.system",
     items: [
       {
-        label: "Settings",
+        label: "navigation:items.settings",
         to: "/system/settings",
         icon: Settings2,
         permissions: ["system.manage_settings"],
       },
       {
-        label: "Email",
+        label: "navigation:items.email",
         to: "/system/email",
         icon: HardHat,
         permissions: ["system.manage_email_config"],
@@ -173,7 +175,7 @@ export const ALL_NAV_ITEMS: NavItem[] = NAV_SECTIONS.flatMap(
   (section) => section.items,
 )
 
-/** Longest matching route wins so `/orders/new` resolves to "Orders". */
+/** Longest matching route wins so `/orders/new` resolves to its section. */
 export function findNavItemByPath(pathname: string): NavItem | null {
   const matches = ALL_NAV_ITEMS.filter(
     (item) => pathname === item.to || pathname.startsWith(`${item.to}/`),

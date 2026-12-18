@@ -1,0 +1,46 @@
+{
+  "overall": {
+    "PENDING": "Pending",
+    "IN_PROGRESS": "In progress",
+    "COMPLETED": "Completed"
+  },
+  "production": {
+    "PENDING": "Pending",
+    "COMPLETED": "Completed"
+  },
+  "target": {
+    "ACTIVE": "Active",
+    "PAUSED": "Paused",
+    "INACTIVE": "Deactivated"
+  },
+  "invitation": {
+    "PENDING": "Pending",
+    "ACCEPTED": "Accepted",
+    "CANCELLED": "Cancelled",
+    "EXPIRED": "Expired"
+  },
+  "period": {
+    "DAILY": "Daily",
+    "WEEKLY": "Weekly",
+    "MONTHLY": "Monthly"
+  },
+  "department": {
+    "CUTTING": "Cutting",
+    "OPERATOR": "Operator"
+  },
+  "scope": {
+    "ALL": "All",
+    "ASSIGNED": "Assigned",
+    "CREATED_BY_ME": "Created by me",
+    "DEPARTMENT": "Department",
+    "OWN_PROFILE": "Own profile"
+  },
+  "holidayType": {
+    "GOVERNMENT": "Government holiday",
+    "FACTORY": "Factory holiday"
+  },
+  "account": {
+    "active": "Active",
+    "inactive": "Inactive"
+  }
+}

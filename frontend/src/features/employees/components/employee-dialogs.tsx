@@ -2,6 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import { AlertCircle, Loader2 } from "lucide-react"
 import * as React from "react"
 import { useForm } from "react-hook-form"
+import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 import { z } from "zod"
 
@@ -22,17 +23,30 @@ import { employeesApi } from "@/features/employees/api"
 import type { Employee } from "@/features/employees/types"
 import { useRoles } from "@/features/rbac/hooks"
 import { useSession } from "@/features/auth/session"
+import i18n from "@/i18n"
 import { normalizeError } from "@/lib/api/errors"
+import { formatNumber } from "@/lib/format"
 import { useQueryClient } from "@tanstack/react-query"
 
 /* -------------------------------------------------------------------------- */
 /* Edit employee                                                              */
 /* -------------------------------------------------------------------------- */
 const editSchema = z.object({
-  full_name: z.string().trim().min(1, "Full name is required.").max(150),
-  employee_code: z.string().trim().min(1, "Employee code is required.").max(40),
+  full_name: z
+    .string()
+    .trim()
+    .min(1, { error: () => i18n.t("validation:fullNameIsRequired") })
+    .max(150),
+  employee_code: z
+    .string()
+    .trim()
+    .min(1, { error: () => i18n.t("validation:employeeCodeRequired") })
+    .max(40),
   role_ids: z.array(z.string()),
-  email: z.union([z.literal(""), z.email("Enter a valid email address.")]),
+  email: z.union([
+    z.literal(""),
+    z.email({ error: () => i18n.t("validation:invalidEmail") }),
+  ]),
 })
 type EditValues = z.infer<typeof editSchema>
 
@@ -52,6 +66,7 @@ export function EditEmployeeDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [pending, setPending] = React.useState(false)
   const [formError, setFormError] = React.useState<string | null>(null)
@@ -97,7 +112,7 @@ export function EditEmployeeDialog({
         email: values.email,
         roles: values.role_ids,
       })
-      toast.success("Employee updated.")
+      toast.success(t("employees:dialogs.updatedToast"))
       await queryClient.invalidateQueries({ queryKey: ["employees"] })
       await queryClient.invalidateQueries({ queryKey: ["rbac"] })
       onOpenChange(false)
@@ -119,9 +134,9 @@ export function EditEmployeeDialog({
     <Dialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>Edit employee</DialogTitle>
+          <DialogTitle>{t("employees:dialogs.editTitle")}</DialogTitle>
           <DialogDescription>
-            Username, password and account status are not editable here.
+            {t("employees:dialogs.editDescription")}
           </DialogDescription>
         </DialogHeader>
 
@@ -135,7 +150,7 @@ export function EditEmployeeDialog({
         <form onSubmit={onSubmit} className="space-y-4" noValidate>
           <FormField
             id="edit_full_name"
-            label="Full name"
+            label={t("employees:dialogs.fullName")}
             required
             error={form.formState.errors.full_name?.message}
           >
@@ -145,20 +160,21 @@ export function EditEmployeeDialog({
           <FormGrid>
             <FormField
               id="edit_employee_code"
-              label="Employee code"
+              label={t("employees:dialogs.employeeCode")}
               required
               error={form.formState.errors.employee_code?.message}
-              description="Stored upper-case and unique."
+              description={t("employees:dialogs.employeeCodeHint")}
             >
               <Input id="edit_employee_code" {...form.register("employee_code")} />
             </FormField>
           </FormGrid>
 
           <fieldset className="space-y-2">
-            <legend className="text-sm font-medium">Roles</legend>
+            <legend className="text-sm font-medium">
+              {t("employees:dialogs.roles")}
+            </legend>
             <p className="text-xs text-muted-foreground">
-              Saving replaces the active role assignments. Revoked assignments stay
-              in the history.
+              {t("employees:dialogs.rolesDescription")}
             </p>
             {form.formState.errors.role_ids?.message ? (
               <p role="alert" className="text-xs font-medium text-destructive">
@@ -166,10 +182,14 @@ export function EditEmployeeDialog({
               </p>
             ) : null}
             {roles.isPending ? (
-              <p className="text-xs text-muted-foreground">Loading roles…</p>
+              <p className="text-xs text-muted-foreground">
+                {t("employees:dialogs.loadingRoles")}
+              </p>
             ) : roles.isError ? (
               <p role="alert" className="text-xs text-destructive">
-                Could not load roles. {normalizeError(roles.error).detail}
+                {t("employees:dialogs.loadRolesError", {
+                  detail: normalizeError(roles.error).detail,
+                })}
               </p>
             ) : (
               <div className="max-h-44 space-y-1.5 overflow-y-auto rounded-lg border border-border p-2">
@@ -211,9 +231,9 @@ export function EditEmployeeDialog({
 
           <FormField
             id="edit_email"
-            label="Email address"
+            label={t("employees:dialogs.email")}
             error={form.formState.errors.email?.message}
-            description="Changing it resets verification and triggers a new verification email."
+            description={t("employees:dialogs.emailHint")}
           >
             <Input id="edit_email" type="email" {...form.register("email")} />
           </FormField>
@@ -225,16 +245,16 @@ export function EditEmployeeDialog({
               onClick={() => onOpenChange(false)}
               disabled={pending}
             >
-              Cancel
+              {t("common:actions.cancel")}
             </Button>
             <Button type="submit" disabled={pending}>
               {pending ? (
                 <>
                   <Loader2 className="size-4 animate-spin" />
-                  Saving…
+                  {t("common:actions.saving")}
                 </>
               ) : (
-                "Save changes"
+                t("common:actions.saveChanges")
               )}
             </Button>
           </DialogFooter>
@@ -256,6 +276,7 @@ export function EmployeeStatusDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const { t } = useTranslation()
   const queryClient = useQueryClient()
   const { user } = useSession()
   const [pending, setPending] = React.useState(false)
@@ -268,14 +289,16 @@ export function EmployeeStatusDialog({
         const response = await employeesApi.deactivate(employee.id)
         if (response.active_orders) {
           toast.warning(
-            `Employee deactivated. ${response.active_orders} active order assignment(s) must be reassigned.`,
+            t("employees:dialogs.status.deactivatedWithOrders", {
+              count: formatNumber(response.active_orders),
+            }),
           )
         } else {
-          toast.success("Employee deactivated.")
+          toast.success(t("employees:dialogs.status.deactivated"))
         }
       } else {
         await employeesApi.reactivate(employee.id)
-        toast.success("Employee reactivated. Roles are not restored — assign them again.")
+        toast.success(t("employees:dialogs.status.reactivated"))
       }
       await queryClient.invalidateQueries({ queryKey: ["employees"] })
       onOpenChange(false)
@@ -291,35 +314,38 @@ export function EmployeeStatusDialog({
       <ConfirmDialog
         open={open}
         onOpenChange={onOpenChange}
-        title={employee.is_active ? "Deactivate employee?" : "Reactivate employee?"}
+        title={
+          employee.is_active
+            ? t("employees:dialogs.status.deactivateTitle")
+            : t("employees:dialogs.status.reactivateTitle")
+        }
         destructive={employee.is_active}
-        confirmLabel={employee.is_active ? "Deactivate" : "Reactivate"}
+        confirmLabel={
+          employee.is_active
+            ? t("employees:dialogs.status.deactivate")
+            : t("employees:dialogs.status.reactivate")
+        }
         pending={pending}
         onConfirm={() => void run()}
         description={
           isSelf ? (
-            <p>The backend rejects deactivating your own account.</p>
+            <p>{t("employees:dialogs.status.selfDenied")}</p>
           ) : employee.is_active ? (
             <>
               <p>
-                <strong>{employee.full_name}</strong> will be signed out and can no
-                longer authenticate.
+                <strong>{employee.full_name}</strong>{" "}
+                {t("employees:dialogs.status.signedOut")}
               </p>
-              <p>
-                All RBAC roles and department memberships are revoked immediately.
-                Existing order assignments must be reassigned manually.
-              </p>
-              <p>The record is never deleted, so history stays intact.</p>
+              <p>{t("employees:dialogs.status.deactivateBody2")}</p>
+              <p>{t("employees:dialogs.status.deactivateBody3")}</p>
             </>
           ) : (
             <>
               <p>
-                <strong>{employee.full_name}</strong> will be able to sign in again.
+                <strong>{employee.full_name}</strong>{" "}
+                {t("employees:dialogs.status.canSignIn")}
               </p>
-              <p>
-                Previously held roles are <strong>not</strong> restored. Assign roles
-                explicitly afterwards, or the account has no access.
-              </p>
+              <p>{t("employees:dialogs.status.reactivateBody2")}</p>
             </>
           )
         }

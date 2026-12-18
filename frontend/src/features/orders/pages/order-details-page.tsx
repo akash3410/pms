@@ -12,6 +12,7 @@ import {
 } from "lucide-react"
 import * as React from "react"
 import { useForm } from "react-hook-form"
+import { useTranslation } from "react-i18next"
 import { Link, useParams } from "react-router-dom"
 import { toast } from "sonner"
 import { z } from "zod"
@@ -65,8 +66,10 @@ import {
 } from "@/features/orders/downloads"
 import type { Order, OrderImage } from "@/features/orders/types"
 import { useSession } from "@/features/auth/session"
+import i18n from "@/i18n"
+import { enumLabel } from "@/i18n/labels"
 import { downloadMedia } from "@/lib/api/client"
-import { formatDateTime, humanize } from "@/lib/format"
+import { formatDateTime, formatNumber } from "@/lib/format"
 import { normalizeError } from "@/lib/api/errors"
 import type { DepartmentCode, UserRef } from "@/lib/api/types"
 
@@ -75,8 +78,13 @@ const MAX_IMAGE_BYTES = 10 * 1024 * 1024
 const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp"]
 
 function PersonCell({ person }: { person: UserRef | null }) {
+  const { t } = useTranslation()
   if (!person) {
-    return <span className="text-sm text-muted-foreground">Unassigned</span>
+    return (
+      <span className="text-sm text-muted-foreground">
+        {t("orders:details.unassigned")}
+      </span>
+    )
   }
   return (
     <div className="space-y-0.5">
@@ -100,6 +108,7 @@ export function DownloadImageButton({
   src: string | null | undefined
   baseName: string
 }) {
+  const { t } = useTranslation()
   const [busy, setBusy] = React.useState(false)
 
   const onClick = async () => {
@@ -127,7 +136,7 @@ export function DownloadImageButton({
       ) : (
         <Download className="size-4" />
       )}
-      Download
+      {t("orders:details.download")}
     </Button>
   )
 }
@@ -139,6 +148,7 @@ export function DownloadImageButton({
  * failures are reported per file instead of aborting the whole run.
  */
 export function DownloadAllButton({ items }: { items: DownloadItem[] }) {
+  const { t } = useTranslation()
   const [progress, setProgress] = React.useState<{ done: number; total: number } | null>(
     null,
   )
@@ -151,11 +161,20 @@ export function DownloadAllButton({ items }: { items: DownloadItem[] }) {
         onProgress: (done, total) => setProgress({ done, total }),
       })
       if (result.failures.length === 0) {
-        toast.success(`${result.succeeded} image(s) downloaded.`)
+        toast.success(
+          t("orders:details.downloaded", {
+            formatted: formatNumber(result.succeeded),
+          }),
+        )
       } else {
         toast.error(
-          `${result.succeeded} downloaded, ${result.failures.length} failed: ` +
-            result.failures.map((failure) => failure.filename).join(", "),
+          t("orders:details.downloadFailed", {
+            succeeded: formatNumber(result.succeeded),
+            failed: formatNumber(result.failures.length),
+            files: result.failures
+              .map((failure) => failure.filename)
+              .join(", "),
+          }),
         )
       }
     } finally {
@@ -172,12 +191,15 @@ export function DownloadAllButton({ items }: { items: DownloadItem[] }) {
       {progress ? (
         <>
           <Loader2 className="size-4 animate-spin" />
-          Downloading {progress.done}/{progress.total}…
+          {t("orders:details.downloading", {
+            done: formatNumber(progress.done),
+            total: formatNumber(progress.total),
+          })}
         </>
       ) : (
         <>
           <Download className="size-4" />
-          Download all
+          {t("orders:details.downloadAll")}
         </>
       )}
     </Button>
@@ -188,9 +210,11 @@ const editSchema = z.object({
   order_number: z
     .string()
     .trim()
-    .min(1, "Order number is required.")
-    .max(64, "At most 64 characters.")
-    .regex(ORDER_NUMBER_PATTERN, "Invalid characters for an order number."),
+    .min(1, { error: () => i18n.t("validation:orderNumberRequired") })
+    .max(64, { error: () => i18n.t("orders:details.orderNumberMax") })
+    .regex(ORDER_NUMBER_PATTERN, {
+      error: () => i18n.t("orders:details.orderNumberInvalid"),
+    }),
 })
 type EditValues = z.infer<typeof editSchema>
 
@@ -203,6 +227,7 @@ function EditOrderDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const { t } = useTranslation()
   const mutation = useUpdateOrder(order.id)
   const addImages = useAddOrderImages(order.id)
   const [file, setFile] = React.useState<File | null>(null)
@@ -228,21 +253,21 @@ function EditOrderDialog({
     setError(null)
     if (file) {
       if (!ACCEPTED_TYPES.includes(file.type)) {
-        setError("Choose a JPG, PNG or WebP image.")
+        setError(t("orders:details.chooseImageError"))
         return
       }
       if (file.size > MAX_IMAGE_BYTES) {
-        setError("The image must be 10 MB or smaller.")
+        setError(t("orders:details.imageTooLarge"))
         return
       }
     }
     for (const candidate of extraFiles) {
       if (!ACCEPTED_TYPES.includes(candidate.type)) {
-        setError("Choose JPG, PNG or WebP images only.")
+        setError(t("orders:details.chooseImagesError"))
         return
       }
       if (candidate.size > MAX_IMAGE_BYTES) {
-        setError("Each image must be 10 MB or smaller.")
+        setError(t("orders:details.eachImageTooLarge"))
         return
       }
     }
@@ -254,7 +279,11 @@ function EditOrderDialog({
       if (extraFiles.length > 0) {
         await addImages.mutateAsync(extraFiles)
       }
-      toast.success(extraFiles.length > 0 ? "Order and images updated." : "Order updated.")
+      toast.success(
+        extraFiles.length > 0
+          ? t("orders:details.orderAndImagesUpdated")
+          : t("orders:details.orderUpdated"),
+      )
       onOpenChange(false)
     } catch (caught) {
       const apiError = normalizeError(caught)
@@ -271,11 +300,9 @@ function EditOrderDialog({
     <Dialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Edit order</DialogTitle>
+          <DialogTitle>{t("orders:details.editTitle")}</DialogTitle>
           <DialogDescription>
-            Replacing the first image regenerates its card; adding images extends
-            this same order and never creates another one. Statuses are never edited
-            here.
+            {t("orders:details.editDescription")}
           </DialogDescription>
         </DialogHeader>
 
@@ -288,7 +315,7 @@ function EditOrderDialog({
         <form onSubmit={onSubmit} className="space-y-4" noValidate>
           <FormField
             id="edit_order_number"
-            label="Order number"
+            label={t("orders:createPage.orderNumber")}
             required
             error={form.formState.errors.order_number?.message}
           >
@@ -297,8 +324,8 @@ function EditOrderDialog({
 
           <FormField
             id="edit_original_image"
-            label="Replace first image"
-            description="Optional. JPG, PNG or WebP up to 10 MB."
+            label={t("orders:details.replaceFirstImage")}
+            description={t("orders:details.replaceFirstImageDescription")}
           >
             <Input
               id="edit_original_image"
@@ -310,8 +337,8 @@ function EditOrderDialog({
 
           <FormField
             id="edit_add_images"
-            label="Add images to this order"
-            description="Optional. Each new image is generated for this same order."
+            label={t("orders:details.addImages")}
+            description={t("orders:details.addImagesDescription")}
           >
             <Input
               id="edit_add_images"
@@ -329,10 +356,12 @@ function EditOrderDialog({
               onClick={() => onOpenChange(false)}
               disabled={pending}
             >
-              Cancel
+              {t("common:actions.cancel")}
             </Button>
             <Button type="submit" disabled={pending}>
-              {pending ? "Saving…" : "Save changes"}
+              {pending
+                ? t("orders:details.saving")
+                : t("orders:details.saveChanges")}
             </Button>
           </DialogFooter>
         </form>
@@ -342,6 +371,7 @@ function EditOrderDialog({
 }
 
 export function OrderDetailsPage() {
+  const { t } = useTranslation()
   const { orderId } = useParams<{ orderId: string }>()
   const query = useOrder(orderId)
   const { user } = useSession()
@@ -352,22 +382,27 @@ export function OrderDetailsPage() {
   const [editOpen, setEditOpen] = React.useState(false)
 
   if (!orderId) {
-    return <ErrorState error={new Error("Missing order id")} title="Invalid order link" />
+    return (
+      <ErrorState
+        error={new Error(t("orders:details.invalidLink"))}
+        title={t("orders:details.invalidLink")}
+      />
+    )
   }
 
-  if (query.isPending) return <LoadingState label="Loading order…" />
+  if (query.isPending) return <LoadingState label={t("orders:details.loading")} />
   if (query.isError) {
     return (
       <div className="space-y-4">
         <Button variant="ghost" size="sm" asChild>
           <Link to="/orders">
             <ArrowLeft className="size-4" />
-            Back to orders
+            {t("orders:details.backToOrders")}
           </Link>
         </Button>
         <ErrorState
           error={query.error}
-          title="Could not load this order"
+          title={t("orders:details.loadError")}
           onRetry={() => void query.refetch()}
         />
       </div>
@@ -393,13 +428,21 @@ export function OrderDetailsPage() {
 
   const tabs = [
     can("orders.view_assignments")
-      ? { value: "assignments", label: "Assignments", icon: History }
+      ? {
+          value: "assignments",
+          label: t("orders:details.tabs.assignments"),
+          icon: History,
+        }
       : null,
     can("orders.view_history")
-      ? { value: "history", label: "Status history", icon: ListChecks }
+      ? {
+          value: "history",
+          label: t("orders:details.tabs.history"),
+          icon: ListChecks,
+        }
       : null,
     can("orders.view_notes")
-      ? { value: "notes", label: "Notes", icon: StickyNote }
+      ? { value: "notes", label: t("orders:details.tabs.notes"), icon: StickyNote }
       : null,
   ].filter(Boolean) as { value: string; label: string; icon: typeof History }[]
 
@@ -435,18 +478,19 @@ export function OrderDetailsPage() {
       <PageHeader
         title={order.order_number}
         crumbs={[
-          { label: "Orders", to: "/orders" },
+          { label: t("orders:details.orders"), to: "/orders" },
           { label: order.order_number },
         ]}
-        description={`Created ${formatDateTime(order.created_at)} by ${
-          order.created_by?.full_name ?? "—"
-        }`}
+        description={t("orders:details.createdBy", {
+          date: formatDateTime(order.created_at),
+          name: order.created_by?.full_name ?? "—",
+        })}
         actions={
           <>
             <Button variant="outline" size="sm" asChild>
               <Link to="/orders">
                 <ArrowLeft className="size-4" />
-                Orders
+                {t("orders:details.orders")}
               </Link>
             </Button>
             <Button
@@ -456,12 +500,12 @@ export function OrderDetailsPage() {
               disabled={query.isFetching}
             >
               <RefreshCw className={query.isFetching ? "size-4 animate-spin" : "size-4"} />
-              Refresh
+              {t("orders:details.refresh")}
             </Button>
             {canEdit ? (
               <Button variant="outline" size="sm" onClick={() => setEditOpen(true)}>
                 <Pencil className="size-4" />
-                Edit
+                {t("orders:details.edit")}
               </Button>
             ) : null}
           </>
@@ -471,10 +515,14 @@ export function OrderDetailsPage() {
       <div className="flex flex-wrap items-center gap-2">
         <OverallStatusBadge status={order.overall_status} />
         <Badge variant="outline">
-          Cutting: {humanize(order.cutting_status)}
+          {t("orders:details.cuttingStatus", {
+            status: enumLabel("production", order.cutting_status),
+          })}
         </Badge>
         <Badge variant="outline">
-          Operator: {humanize(order.operator_status)}
+          {t("orders:details.operatorStatus", {
+            status: enumLabel("production", order.operator_status),
+          })}
         </Badge>
       </div>
 
@@ -482,13 +530,13 @@ export function OrderDetailsPage() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <ImageIcon className="size-4 text-muted-foreground" />
-            Order images
-            <Badge variant="outline">{images.length}</Badge>
+            {t("orders:details.imagesTitle")}
+            <Badge variant="outline">{formatNumber(images.length)}</Badge>
           </CardTitle>
           <CardDescription>
             {images.length > 1
-              ? "All images belong to this one order and share its number and assignments. Each generated card is downloadable on its own."
-              : "Served through permission-checked endpoints — never public URLs."}
+              ? t("orders:details.imagesDescriptionMultiple")
+              : t("orders:details.imagesDescriptionSingle")}
           </CardDescription>
           <CardAction>
             <DownloadAllButton items={generatedDownloads} />
@@ -496,7 +544,9 @@ export function OrderDetailsPage() {
         </CardHeader>
         <CardContent className="space-y-4">
           {images.length === 0 ? (
-            <p className="text-sm text-muted-foreground">This order has no images.</p>
+            <p className="text-sm text-muted-foreground">
+              {t("orders:details.noImages")}
+            </p>
           ) : (
             <div className="grid gap-4 md:grid-cols-2">
               {images.map((image) => (
@@ -506,7 +556,9 @@ export function OrderDetailsPage() {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <p className="truncate text-xs font-medium text-muted-foreground">
-                      Image {image.position + 1}
+                      {t("orders:details.imageLabel", {
+                        index: formatNumber(image.position + 1),
+                      })}
                       {image.original_filename ? ` · ${image.original_filename}` : ""}
                     </p>
                   </div>
@@ -514,11 +566,16 @@ export function OrderDetailsPage() {
                     <div className="space-y-1">
                       <AuthenticatedImage
                         src={image.original_image}
-                        alt={`Original image ${image.position + 1} for ${order.order_number}`}
+                        alt={t("orders:details.originalAlt", {
+                          index: formatNumber(image.position + 1),
+                          number: order.order_number,
+                        })}
                         wrapperClassName="aspect-[4/3] w-full"
                       />
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs text-muted-foreground">Original</span>
+                        <span className="text-xs text-muted-foreground">
+                          {t("orders:details.original")}
+                        </span>
                         <DownloadImageButton
                           src={image.original_image}
                           baseName={`${order.order_number}-${image.position + 1}-original`}
@@ -528,11 +585,16 @@ export function OrderDetailsPage() {
                     <div className="space-y-1">
                       <AuthenticatedImage
                         src={image.generated_image}
-                        alt={`Generated image ${image.position + 1} for ${order.order_number}`}
+                        alt={t("orders:details.generatedAlt", {
+                          index: formatNumber(image.position + 1),
+                          number: order.order_number,
+                        })}
                         wrapperClassName="aspect-[4/3] w-full"
                       />
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs text-muted-foreground">Generated</span>
+                        <span className="text-xs text-muted-foreground">
+                          {t("orders:details.generated")}
+                        </span>
                         <DownloadImageButton
                           src={image.generated_image}
                           baseName={`${order.order_number}-${image.position + 1}-generated`}
@@ -549,10 +611,9 @@ export function OrderDetailsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Assignments &amp; department status</CardTitle>
+          <CardTitle>{t("orders:details.assignmentsTitle")}</CardTitle>
           <CardDescription>
-            Each department advances independently; the overall status is derived
-            from both.
+            {t("orders:details.assignmentsDescription")}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -576,7 +637,9 @@ export function OrderDetailsPage() {
                   </div>
                   <div>
                     <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                      {department === "CUTTING" ? "Cutting Man" : "Operator"}
+                      {department === "CUTTING"
+                        ? t("orders:details.cuttingMan")
+                        : t("orders:details.operator")}
                     </p>
                     <PersonCell person={person} />
                   </div>
@@ -591,12 +654,14 @@ export function OrderDetailsPage() {
                       onClick={() => setAssignDept(department)}
                     >
                       <UserRoundCog className="size-4" />
-                      {person ? "Reassign" : "Assign"}
+                      {person
+                        ? t("orders:details.reassign")
+                        : t("orders:details.assign")}
                     </Button>
                   ) : null}
                   {canActOnDepartment && person ? (
                     <Button size="sm" onClick={() => setStatusDept(department)}>
-                      Update status
+                      {t("orders:details.updateStatus")}
                     </Button>
                   ) : null}
                 </div>
@@ -607,9 +672,7 @@ export function OrderDetailsPage() {
           {!canAssign && statusDepartments.length === 0 ? (
             <Alert>
               <AlertDescription>
-                You have read-only access to this order. Status changes and
-                reassignment are restricted to the assigned employee and
-                administrators.
+                {t("orders:details.readOnly")}
               </AlertDescription>
             </Alert>
           ) : null}
@@ -649,9 +712,8 @@ export function OrderDetailsPage() {
           <CardContent className="py-8">
             <Alert>
               <AlertDescription>
-                You do not have permission to view assignment history, status
-                history or notes for this order.
-                {canViewNotes ? "" : " Ask an administrator for read access if you need it."}
+                {t("orders:details.noTabAccess")}
+                {canViewNotes ? "" : ` ${t("orders:details.noTabAccessHint")}`}
               </AlertDescription>
             </Alert>
           </CardContent>

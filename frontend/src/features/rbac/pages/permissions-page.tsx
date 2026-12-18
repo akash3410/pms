@@ -1,5 +1,6 @@
 import { KeyRound, Loader2, Plus } from "lucide-react"
 import * as React from "react"
+import { useTranslation } from "react-i18next"
 import { useSearchParams } from "react-router-dom"
 import { toast } from "sonner"
 
@@ -44,6 +45,8 @@ import {
   useUpdatePermission,
 } from "@/features/rbac/hooks"
 import type { Permission } from "@/features/rbac/types"
+import { enumLabel } from "@/i18n/labels"
+import i18n from "@/i18n"
 import { normalizeError } from "@/lib/api/errors"
 import { formatDateTime, humanize } from "@/lib/format"
 import { SCOPE_TYPES, type ScopeType } from "@/lib/api/types"
@@ -55,13 +58,19 @@ const schema = z.object({
   key: z
     .string()
     .trim()
-    .min(1, "Key is required.")
-    .regex(/^[a-z0-9_]+\.[a-z0-9_]+$/, "Use 'module.action' in lower-case."),
-  name: z.string().trim().min(1, "Name is required.").max(120),
+    .min(1, { error: () => i18n.t("validation:permissionKeyRequired") })
+    .regex(/^[a-z0-9_]+\.[a-z0-9_]+$/, {
+      error: () => i18n.t("validation:permissionKeyPattern"),
+    }),
+  name: z
+    .string()
+    .trim()
+    .min(1, { error: () => i18n.t("validation:nameRequired") })
+    .max(120),
   description: z.string().max(500).optional(),
   supported_scopes: z
     .array(z.custom<ScopeType>())
-    .min(1, "Choose at least one supported scope."),
+    .min(1, { error: () => i18n.t("validation:chooseScope") }),
 })
 type FormValues = z.infer<typeof schema>
 
@@ -74,6 +83,7 @@ function PermissionDialog({
   onOpenChange: (open: boolean) => void
   permission?: Permission
 }) {
+  const { t } = useTranslation()
   const create = useCreatePermission()
   const update = useUpdatePermission()
   const [formError, setFormError] = React.useState<string | null>(null)
@@ -102,10 +112,10 @@ function PermissionDialog({
             supported_scopes: values.supported_scopes,
           },
         })
-        toast.success("Permission updated.")
+        toast.success(t("users:permissions.dialog.updatedToast"))
       } else {
         await create.mutateAsync(values)
-        toast.success("Permission created.")
+        toast.success(t("users:permissions.dialog.createdToast"))
       }
       onOpenChange(false)
     } catch (error) {
@@ -125,10 +135,13 @@ function PermissionDialog({
     <Dialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>{permission ? "Edit permission" : "New permission"}</DialogTitle>
+          <DialogTitle>
+            {permission
+              ? t("users:permissions.dialog.editTitle")
+              : t("users:permissions.dialog.title")}
+          </DialogTitle>
           <DialogDescription>
-            Permission keys are permanent. Custom keys are only meaningful if the
-            backend already enforces them in the matching module.
+            {t("users:permissions.dialog.description")}
           </DialogDescription>
         </DialogHeader>
 
@@ -141,22 +154,22 @@ function PermissionDialog({
         <form onSubmit={onSubmit} className="space-y-4" noValidate>
           <FormField
             id="perm_key"
-            label="Key"
+            label={t("users:permissions.dialog.key")}
             required
             error={form.formState.errors.key?.message}
-            description="Format: module.action, e.g. orders.export_orders."
+            description={t("users:permissions.dialog.keyHint")}
           >
             <Input
               id="perm_key"
               disabled={Boolean(permission)}
-              placeholder="orders.export_orders"
+              placeholder={t("users:permissions.dialog.keyPlaceholder")}
               {...form.register("key")}
             />
           </FormField>
 
           <FormField
             id="perm_name"
-            label="Display name"
+            label={t("users:permissions.dialog.name")}
             required
             error={form.formState.errors.name?.message}
           >
@@ -165,16 +178,18 @@ function PermissionDialog({
 
           <FormField
             id="perm_description"
-            label="Description"
+            label={t("users:permissions.dialog.descriptionLabel")}
             error={form.formState.errors.description?.message}
           >
             <Textarea id="perm_description" rows={2} {...form.register("description")} />
           </FormField>
 
           <fieldset className="space-y-2">
-            <legend className="text-sm font-medium">Supported scopes</legend>
+            <legend className="text-sm font-medium">
+              {t("users:permissions.dialog.scopes")}
+            </legend>
             <p className="text-xs text-muted-foreground">
-              Only these scope types may be granted when assigning the permission.
+              {t("users:permissions.dialog.scopesHint")}
             </p>
             <div className="flex flex-wrap gap-2">
               {SCOPE_TYPES.map((scope) => {
@@ -184,7 +199,7 @@ function PermissionDialog({
                     key={scope.value}
                     type="button"
                     aria-pressed={active}
-                    title={scope.description}
+                    title={t(`users:scopeDescriptions.${scope.value}`)}
                     onClick={() =>
                       form.setValue(
                         "supported_scopes",
@@ -200,7 +215,7 @@ function PermissionDialog({
                         : "rounded-md border border-border px-2.5 py-1 text-xs text-muted-foreground hover:bg-muted"
                     }
                   >
-                    {scope.label}
+                    {enumLabel("scope", scope.value)}
                   </button>
                 )
               })}
@@ -219,18 +234,18 @@ function PermissionDialog({
               onClick={() => onOpenChange(false)}
               disabled={pending}
             >
-              Cancel
+              {t("common:actions.cancel")}
             </Button>
             <Button type="submit" disabled={pending}>
               {pending ? (
                 <>
                   <Loader2 className="size-4 animate-spin" />
-                  Saving…
+                  {t("common:actions.saving")}
                 </>
               ) : permission ? (
-                "Save changes"
+                t("common:actions.saveChanges")
               ) : (
-                "Create permission"
+                t("users:permissions.dialog.create")
               )}
             </Button>
           </DialogFooter>
@@ -241,6 +256,7 @@ function PermissionDialog({
 }
 
 export function PermissionsPage() {
+  const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const { can } = useAccess()
   const [createOpen, setCreateOpen] = React.useState(false)
@@ -283,14 +299,14 @@ export function PermissionsPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Permissions"
-        description="The catalogue the backend enforces. Roles grant these keys at a scope; scopes limit which records they reach."
-        crumbs={[{ label: "Permissions" }]}
+        title={t("users:permissions.title")}
+        description={t("users:permissions.description")}
+        crumbs={[{ label: t("users:permissions.title") }]}
         actions={
           <Can permission="permissions.manage_permissions">
             <Button onClick={() => setCreateOpen(true)}>
               <Plus className="size-4" />
-              New permission
+              {t("users:permissions.newPermission")}
             </Button>
           </Can>
         }
@@ -301,15 +317,18 @@ export function PermissionsPage() {
           <SearchInput
             value={search}
             onChange={(value) => updateParams({ search: value || undefined })}
-            placeholder="Key, name or description…"
-            label="Search permissions"
+            placeholder={t("users:permissions.searchPlaceholder")}
+            label={t("users:permissions.searchLabel")}
           />
           <FilterSelect
-            label="Filter by module"
-            placeholder="Module"
+            label={t("users:permissions.filterModuleA11y")}
+            placeholder={t("users:permissions.modulePlaceholder")}
             value={module}
             onChange={(value) => updateParams({ module: value })}
-            options={modules.map((item) => ({ value: item, label: humanize(item) }))}
+            options={modules.map((item) => ({
+              value: item,
+              label: humanize(item),
+            }))}
           />
           <ClearFiltersButton
             active={Boolean(search || module)}
@@ -324,19 +343,23 @@ export function PermissionsPage() {
         ) : rows.length === 0 ? (
           <EmptyState
             icon={KeyRound}
-            title="No permissions match"
-            description="Adjust the filters or search term."
+            title={t("users:permissions.emptyTitle")}
+            description={t("users:permissions.emptyDescription")}
           />
         ) : (
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Permission</TableHead>
-                <TableHead>Module</TableHead>
-                <TableHead>Supported scopes</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Updated</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead>{t("users:permissions.column.permission")}</TableHead>
+                <TableHead>{t("users:permissions.column.module")}</TableHead>
+                <TableHead>
+                  {t("users:permissions.column.supportedScopes")}
+                </TableHead>
+                <TableHead>{t("users:permissions.column.status")}</TableHead>
+                <TableHead>{t("users:permissions.column.updated")}</TableHead>
+                <TableHead className="text-right">
+                  {t("users:permissions.column.actions")}
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -346,12 +369,14 @@ export function PermissionsPage() {
                     <p className="font-medium">{permission.name}</p>
                     <code className="text-xs text-muted-foreground">{permission.key}</code>
                   </TableCell>
-                  <TableCell className="text-sm">{humanize(permission.module)}</TableCell>
+                  <TableCell className="text-sm">
+                    {humanize(permission.module)}
+                  </TableCell>
                   <TableCell>
                     <div className="flex flex-wrap gap-1">
                       {permission.supported_scopes.map((scope) => (
                         <Badge key={scope} variant="outline">
-                          {humanize(scope)}
+                          {enumLabel("scope", scope)}
                         </Badge>
                       ))}
                     </div>
@@ -359,10 +384,14 @@ export function PermissionsPage() {
                   <TableCell>
                     <div className="flex flex-wrap gap-1">
                       <Badge variant={permission.is_active ? "success" : "neutral"}>
-                        {permission.is_active ? "Active" : "Inactive"}
+                        {permission.is_active
+                          ? t("common:labels.active")
+                          : t("common:labels.inactive")}
                       </Badge>
                       {permission.is_system ? (
-                        <Badge variant="info">System</Badge>
+                        <Badge variant="info">
+                          {t("users:permissions.system")}
+                        </Badge>
                       ) : null}
                     </div>
                   </TableCell>
@@ -377,7 +406,7 @@ export function PermissionsPage() {
                           size="sm"
                           onClick={() => setEditing(permission)}
                         >
-                          Edit
+                          {t("users:permissions.edit")}
                         </Button>
                         <Button
                           variant="ghost"
@@ -390,18 +419,27 @@ export function PermissionsPage() {
                                 active: !permission.is_active,
                               })
                               toast.success(
-                                `${permission.key} ${permission.is_active ? "deactivated" : "activated"}.`,
+                                t(
+                                  permission.is_active
+                                    ? "users:permissions.deactivatedToast"
+                                    : "users:permissions.activatedToast",
+                                  { key: permission.key },
+                                ),
                               )
                             } catch (error) {
                               toast.error(normalizeError(error).detail)
                             }
                           }}
                         >
-                          {permission.is_active ? "Deactivate" : "Activate"}
+                          {permission.is_active
+                            ? t("users:permissions.deactivate")
+                            : t("users:permissions.activate")}
                         </Button>
                       </div>
                     ) : (
-                      <span className="text-xs text-muted-foreground">Read only</span>
+                      <span className="text-xs text-muted-foreground">
+                        {t("users:permissions.readOnly")}
+                      </span>
                     )}
                   </TableCell>
                 </TableRow>

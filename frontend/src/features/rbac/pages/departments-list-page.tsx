@@ -1,5 +1,6 @@
 import { Building2, Loader2, Plus } from "lucide-react"
 import * as React from "react"
+import { useTranslation } from "react-i18next"
 import { Link, useSearchParams } from "react-router-dom"
 import { toast } from "sonner"
 import { zodResolver } from "@hookform/resolvers/zod"
@@ -36,6 +37,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { useCreateDepartment, useDepartments } from "@/features/rbac/hooks"
+import i18n from "@/i18n"
 import { normalizeError } from "@/lib/api/errors"
 import { formatDate } from "@/lib/format"
 
@@ -43,10 +45,16 @@ const schema = z.object({
   code: z
     .string()
     .trim()
-    .min(1, "Code is required.")
+    .min(1, { error: () => i18n.t("validation:departmentCodeRequired") })
     .max(32)
-    .regex(/^[A-Za-z0-9_]+$/, "Use letters, digits and underscores."),
-  name: z.string().trim().min(1, "Name is required.").max(80),
+    .regex(/^[A-Za-z0-9_]+$/, {
+      error: () => i18n.t("validation:departmentCodePattern"),
+    }),
+  name: z
+    .string()
+    .trim()
+    .min(1, { error: () => i18n.t("validation:nameRequired") })
+    .max(80),
   description: z.string().max(500).optional(),
   is_production: z.boolean(),
 })
@@ -59,6 +67,7 @@ function CreateDepartmentDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const { t } = useTranslation()
   const create = useCreateDepartment()
   const [formError, setFormError] = React.useState<string | null>(null)
   const form = useForm<FormValues>({
@@ -83,7 +92,9 @@ function CreateDepartmentDialog({
     setFormError(null)
     try {
       const department = await create.mutateAsync(values)
-      toast.success(`Department ${department.code} created.`)
+      toast.success(
+        t("users:departmentDetails.createdToast", { code: department.code }),
+      )
       onOpenChange(false)
     } catch (error) {
       const apiError = normalizeError(error)
@@ -100,10 +111,9 @@ function CreateDepartmentDialog({
     <Dialog open={open} onOpenChange={(next) => !create.isPending && onOpenChange(next)}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>New department</DialogTitle>
+          <DialogTitle>{t("users:departmentsList.dialog.title")}</DialogTitle>
           <DialogDescription>
-            Production departments take part in the order workflow. Codes are
-            permanent once created.
+            {t("users:departmentsList.dialog.description")}
           </DialogDescription>
         </DialogHeader>
 
@@ -116,7 +126,7 @@ function CreateDepartmentDialog({
         <form onSubmit={onSubmit} className="space-y-4" noValidate>
           <FormField
             id="dept_name"
-            label="Name"
+            label={t("users:departmentsList.dialog.name")}
             required
             error={form.formState.errors.name?.message}
           >
@@ -125,17 +135,21 @@ function CreateDepartmentDialog({
 
           <FormField
             id="dept_code"
-            label="Code"
+            label={t("users:departmentsList.dialog.code")}
             required
             error={form.formState.errors.code?.message}
-            description="Upper-cased by the backend. Cannot be changed later."
+            description={t("users:departmentsList.dialog.codeHint")}
           >
-            <Input id="dept_code" placeholder="FINISHING" {...form.register("code")} />
+            <Input
+              id="dept_code"
+              placeholder={t("users:departmentsList.dialog.codePlaceholder")}
+              {...form.register("code")}
+            />
           </FormField>
 
           <FormField
             id="dept_description"
-            label="Description"
+            label={t("users:departmentsList.dialog.descriptionLabel")}
             error={form.formState.errors.description?.message}
           >
             <Textarea id="dept_description" rows={2} {...form.register("description")} />
@@ -150,10 +164,11 @@ function CreateDepartmentDialog({
               }
             />
             <div>
-              <Label htmlFor="dept_production">Production department</Label>
+              <Label htmlFor="dept_production">
+                {t("users:departmentsList.dialog.production")}
+              </Label>
               <p className="text-xs text-muted-foreground">
-                Only production departments appear in production reports and order
-                workflows.
+                {t("users:departmentsList.dialog.productionHint")}
               </p>
             </div>
           </div>
@@ -165,16 +180,16 @@ function CreateDepartmentDialog({
               onClick={() => onOpenChange(false)}
               disabled={create.isPending}
             >
-              Cancel
+              {t("common:actions.cancel")}
             </Button>
             <Button type="submit" disabled={create.isPending}>
               {create.isPending ? (
                 <>
                   <Loader2 className="size-4 animate-spin" />
-                  Creating…
+                  {t("users:departmentsList.dialog.creating")}
                 </>
               ) : (
-                "Create department"
+                t("users:departmentsList.dialog.create")
               )}
             </Button>
           </DialogFooter>
@@ -185,6 +200,7 @@ function CreateDepartmentDialog({
 }
 
 export function DepartmentsListPage() {
+  const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const { can } = useAccess()
   const [createOpen, setCreateOpen] = React.useState(false)
@@ -220,14 +236,14 @@ export function DepartmentsListPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Departments"
-        description="Departments scope production work and department-level data access."
-        crumbs={[{ label: "Departments" }]}
+        title={t("users:departmentsList.title")}
+        description={t("users:departmentsList.description")}
+        crumbs={[{ label: t("users:departmentsList.title") }]}
         actions={
           <Can permission="departments.manage_departments">
             <Button onClick={() => setCreateOpen(true)}>
               <Plus className="size-4" />
-              New department
+              {t("users:departmentsList.newDepartment")}
             </Button>
           </Can>
         }
@@ -238,17 +254,17 @@ export function DepartmentsListPage() {
           <SearchInput
             value={search}
             onChange={(value) => updateParams({ search: value || undefined })}
-            placeholder="Code or name…"
-            label="Search departments"
+            placeholder={t("users:departmentsList.searchPlaceholder")}
+            label={t("users:departmentsList.searchLabel")}
           />
           <FilterSelect
-            label="Filter by status"
-            placeholder="Status"
+            label={t("users:departmentsList.filterStatusA11y")}
+            placeholder={t("common:labels.status")}
             value={activeFilter ?? undefined}
             onChange={(value) => updateParams({ is_active: value })}
             options={[
-              { value: "true", label: "Active" },
-              { value: "false", label: "Inactive" },
+              { value: "true", label: t("common:labels.active") },
+              { value: "false", label: t("common:labels.inactive") },
             ]}
           />
         </Toolbar>
@@ -260,18 +276,20 @@ export function DepartmentsListPage() {
         ) : rows.length === 0 ? (
           <EmptyState
             icon={Building2}
-            title="No departments found"
-            description="Create a department to scope production work."
+            title={t("users:departmentsList.emptyTitle")}
+            description={t("users:departmentsList.emptyDescription")}
           />
         ) : (
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Department</TableHead>
-                <TableHead>Type</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Created</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead>{t("users:departmentsList.column.department")}</TableHead>
+                <TableHead>{t("users:departmentsList.column.type")}</TableHead>
+                <TableHead>{t("users:departmentsList.column.status")}</TableHead>
+                <TableHead>{t("users:departmentsList.column.created")}</TableHead>
+                <TableHead className="text-right">
+                  {t("users:departmentsList.column.actions")}
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -290,12 +308,16 @@ export function DepartmentsListPage() {
                   </TableCell>
                   <TableCell>
                     <Badge variant={department.is_production ? "info" : "outline"}>
-                      {department.is_production ? "Production" : "Support"}
+                      {department.is_production
+                        ? t("users:departmentsList.production")
+                        : t("users:departmentsList.support")}
                     </Badge>
                   </TableCell>
                   <TableCell>
                     <Badge variant={department.is_active ? "success" : "neutral"}>
-                      {department.is_active ? "Active" : "Inactive"}
+                      {department.is_active
+                        ? t("common:labels.active")
+                        : t("common:labels.inactive")}
                     </Badge>
                   </TableCell>
                   <TableCell className="text-sm text-muted-foreground">
@@ -304,7 +326,9 @@ export function DepartmentsListPage() {
                   <TableCell className="text-right">
                     <Button variant="ghost" size="sm" asChild>
                       <Link to={`/admin/departments/${department.id}`}>
-                        {canManage ? "Manage" : "View"}
+                        {canManage
+                          ? t("users:departmentsList.manage")
+                          : t("users:departmentsList.view")}
                       </Link>
                     </Button>
                   </TableCell>

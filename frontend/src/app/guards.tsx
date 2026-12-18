@@ -1,4 +1,5 @@
 import * as React from "react"
+import { useTranslation } from "react-i18next"
 import { Navigate, useLocation } from "react-router-dom"
 
 import { PermissionDeniedState } from "@/components/feedback/states"
@@ -8,9 +9,10 @@ import { useAccess } from "@/app/access"
 
 /** Full-page loader while the stored session is validated. */
 export function SessionLoadingScreen() {
+  const { t } = useTranslation()
   return (
     <div className="flex min-h-screen items-center justify-center bg-background">
-      <LoadingState label="Restoring your session…" />
+      <LoadingState label={t("common:states.restoringSession")} />
     </div>
   )
 }
@@ -41,18 +43,14 @@ export function RequirePermission({
   permission: string[]
   children: React.ReactNode
 }) {
+  const { t } = useTranslation()
   const { canAny, accessDenied } = useAccess()
 
   if (accessDenied) {
-    return (
-      <PermissionDeniedState description="Your access could not be resolved from the server. Contact an administrator if this persists." />
-    )
+    return <PermissionDeniedState description={t("common:errors.accessDeniedResolve")} />
   }
   if (!canAny(...permission)) {
-    return (
-      <PermissionDeniedState description="Your account does not hold the permission required for this screen. The backend will also reject the underlying requests." />
-    )
+    return <PermissionDeniedState description={t("common:errors.accessDeniedPermission")} />
   }
   return <>{children}</>
 }
-

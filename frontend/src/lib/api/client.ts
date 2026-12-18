@@ -17,6 +17,7 @@ import axios, {
   type InternalAxiosRequestConfig,
 } from "axios"
 
+import i18n from "@/i18n"
 import { config } from "@/lib/config"
 
 import { ApiError, normalizeError } from "./errors"
@@ -79,7 +80,7 @@ http.interceptors.response.use(
       } catch {
         expireSession()
         throw new ApiError({
-          message: "Your session has expired. Please sign in again.",
+          message: i18n.t("common:errors.status401"),
           status: 401,
         })
       }

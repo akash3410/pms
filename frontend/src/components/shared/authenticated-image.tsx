@@ -8,6 +8,7 @@
  */
 import { ImageOff, Loader2 } from "lucide-react"
 import * as React from "react"
+import { useTranslation } from "react-i18next"
 
 import { getObjectUrl } from "@/lib/api/client"
 import { cn } from "@/lib/utils"
@@ -27,6 +28,7 @@ export function AuthenticatedImage({
   className,
   wrapperClassName,
 }: AuthenticatedImageProps) {
+  const { t } = useTranslation()
   const [objectUrl, setObjectUrl] = React.useState<string | null>(null)
   const [state, setState] = React.useState<"idle" | "loading" | "ready" | "error">(
     "idle",
@@ -74,7 +76,7 @@ export function AuthenticatedImage({
       {state === "loading" ? (
         <Loader2
           className="size-5 animate-spin text-muted-foreground"
-          aria-label="Loading image"
+          aria-label={t("common:accessibility.loadingImage")}
         />
       ) : null}
 
@@ -89,14 +91,14 @@ export function AuthenticatedImage({
       {state === "error" ? (
         <div className="flex flex-col items-center gap-1 p-4 text-center text-xs text-muted-foreground">
           <ImageOff className="size-5" aria-hidden="true" />
-          <span>Image unavailable</span>
+          <span>{t("common:labels.imageUnavailable")}</span>
         </div>
       ) : null}
 
       {state === "idle" ? (
         <div className="flex flex-col items-center gap-1 p-4 text-center text-xs text-muted-foreground">
           <ImageOff className="size-5" aria-hidden="true" />
-          <span>No image</span>
+          <span>{t("common:labels.noImage")}</span>
         </div>
       ) : null}
     </div>

@@ -1,0 +1,50 @@
+{
+  "title": "Invitations",
+  "description": "Invite employees by email. Each invitation carries its own expiry snapshot and optional roles.",
+  "settingsButton": "Invitation settings",
+  "inviteEmployee": "Invite employee",
+  "searchPlaceholder": "Email, name or employee code…",
+  "searchLabel": "Search invitations",
+  "filterStatusA11y": "Filter by status",
+  "emptyTitle": "No invitations",
+  "emptyDescription": "Invite an employee to create their account.",
+  "column": {
+    "recipient": "Recipient",
+    "roles": "Roles",
+    "status": "Status",
+    "expires": "Expires",
+    "sent": "Sent",
+    "actions": "Actions"
+  },
+  "resend": "Resend",
+  "resendToast": "Invitation re-sent.",
+  "cancelAction": "Cancel",
+  "acceptedAt": "Accepted {{date}}",
+  "cancelledAt": "Cancelled {{date}}",
+  "noActions": "No actions",
+  "cancelTitle": "Cancel this invitation?",
+  "cancelConfirm": "Cancel invitation",
+  "cancelDescription1": "The link sent to {{email}} stops working immediately. The record is kept for audit purposes.",
+  "cancelDescription2": "You can send a new invitation to the same address afterwards.",
+  "cancelledToast": "Invitation cancelled.",
+  "createDialog": {
+    "title": "Invite an employee",
+    "description": "The recipient receives an email with a one-time link. Roles chosen here are assigned when the invitation is accepted.",
+    "email": "Email",
+    "fullName": "Full name",
+    "employeeCode": "Employee code",
+    "roles": "Roles",
+    "rolesHint": "Optional. An invitation with no roles creates an account without permissions.",
+    "loadingRoles": "Loading roles…",
+    "sending": "Sending…",
+    "send": "Send invitation",
+    "sentToast": "Invitation sent."
+  },
+  "settingsDialog": {
+    "title": "Invitation lifetime",
+    "description": "Applies to invitations created after saving. Existing invitations keep the expiry they were created with.",
+    "hoursLabel": "Hours until expiry",
+    "hoursHint": "Between 1 and {{max}} hours.",
+    "updatedToast": "Invitation lifetime updated."
+  }
+}

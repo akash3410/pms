@@ -1,0 +1,46 @@
+{
+  "overall": {
+    "PENDING": "অপেক্ষমাণ",
+    "IN_PROGRESS": "চলমান",
+    "COMPLETED": "সম্পন্ন"
+  },
+  "production": {
+    "PENDING": "অপেক্ষমাণ",
+    "COMPLETED": "সম্পন্ন"
+  },
+  "target": {
+    "ACTIVE": "সক্রিয়",
+    "PAUSED": "বিরত",
+    "INACTIVE": "নিষ্ক্রিয় করা হয়েছে"
+  },
+  "invitation": {
+    "PENDING": "অপেক্ষমাণ",
+    "ACCEPTED": "গৃহীত",
+    "CANCELLED": "বাতিল",
+    "EXPIRED": "মেয়াদোত্তীর্ণ"
+  },
+  "period": {
+    "DAILY": "দৈনিক",
+    "WEEKLY": "সাপ্তাহিক",
+    "MONTHLY": "মাসিক"
+  },
+  "department": {
+    "CUTTING": "কাটিং",
+    "OPERATOR": "অপারেটর"
+  },
+  "scope": {
+    "ALL": "সব",
+    "ASSIGNED": "ন্যস্ত",
+    "CREATED_BY_ME": "আমার তৈরি",
+    "DEPARTMENT": "বিভাগ",
+    "OWN_PROFILE": "নিজের প্রোফাইল"
+  },
+  "holidayType": {
+    "GOVERNMENT": "সরকারি ছুটি",
+    "FACTORY": "কারখানার ছুটি"
+  },
+  "account": {
+    "active": "সক্রিয়",
+    "inactive": "নিষ্ক্রিয়"
+  }
+}

@@ -2,6 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import { AlertCircle, Loader2 } from "lucide-react"
 import * as React from "react"
 import { Controller, useForm } from "react-hook-form"
+import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 import { z } from "zod"
 
@@ -21,15 +22,22 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { useCreateHoliday, useUpdateHoliday } from "@/features/targets/hooks"
 import type { Holiday, HolidayType } from "@/features/targets/types"
+import i18n from "@/i18n"
+import { enumLabel } from "@/i18n/labels"
 import { normalizeError } from "@/lib/api/errors"
 import { todayIso } from "@/lib/format"
 
 const schema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD."),
-  name: z.string().min(1, "Holiday name is required.").max(120),
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, { error: () => i18n.t("validation:dateFormat") }),
+  name: z
+    .string()
+    .min(1, { error: () => i18n.t("validation:holidayNameRequired") })
+    .max(120),
   holiday_type: z.custom<HolidayType>(
     (value) => value === "GOVERNMENT" || value === "FACTORY",
-    { message: "Select a holiday type." },
+    { error: () => i18n.t("validation:selectHolidayType") },
   ),
   description: z.string().max(500).optional(),
 })
@@ -45,6 +53,7 @@ export function HolidayFormDialog({
   onOpenChange: (open: boolean) => void
   holiday?: Holiday
 }) {
+  const { t } = useTranslation()
   const isEdit = Boolean(holiday)
   const create = useCreateHoliday()
   const update = useUpdateHoliday(holiday?.id ?? "")
@@ -77,10 +86,10 @@ export function HolidayFormDialog({
     try {
       if (holiday) {
         await update.mutateAsync(values)
-        toast.success("Holiday updated.")
+        toast.success(t("targets:holidayForm.updatedToast"))
       } else {
         await create.mutateAsync(values)
-        toast.success("Holiday added to the calendar.")
+        toast.success(t("targets:holidayForm.createdToast"))
       }
       onOpenChange(false)
     } catch (error) {
@@ -99,10 +108,13 @@ export function HolidayFormDialog({
     <Dialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>{isEdit ? "Edit holiday" : "Add holiday"}</DialogTitle>
+          <DialogTitle>
+            {isEdit
+              ? t("targets:holidayForm.editTitle")
+              : t("targets:holidayForm.title")}
+          </DialogTitle>
           <DialogDescription>
-            Holidays are shared across every employee and are never deleted.
-            They do not reduce a recurring daily or weekly target.
+            {t("targets:holidayForm.description")}
           </DialogDescription>
         </DialogHeader>
 
@@ -116,7 +128,7 @@ export function HolidayFormDialog({
         <form onSubmit={onSubmit} className="space-y-4" noValidate>
           <FormField
             id="holiday_date"
-            label="Date"
+            label={t("targets:holidayForm.date")}
             required
             error={form.formState.errors.date?.message}
           >
@@ -125,20 +137,20 @@ export function HolidayFormDialog({
 
           <FormField
             id="holiday_name"
-            label="Name"
+            label={t("targets:holidayForm.name")}
             required
             error={form.formState.errors.name?.message}
           >
             <Input
               id="holiday_name"
-              placeholder="e.g. Eid-ul-Fitr"
+              placeholder={t("targets:holidayForm.namePlaceholder")}
               {...form.register("name")}
             />
           </FormField>
 
           <FormField
             id="holiday_type"
-            label="Type"
+            label={t("targets:holidayForm.type")}
             required
             error={form.formState.errors.holiday_type?.message}
           >
@@ -151,8 +163,12 @@ export function HolidayFormDialog({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="GOVERNMENT">Government holiday</SelectItem>
-                    <SelectItem value="FACTORY">Factory holiday</SelectItem>
+                    <SelectItem value="GOVERNMENT">
+                      {enumLabel("holidayType", "GOVERNMENT")}
+                    </SelectItem>
+                    <SelectItem value="FACTORY">
+                      {enumLabel("holidayType", "FACTORY")}
+                    </SelectItem>
                   </SelectContent>
                 </Select>
               )}
@@ -161,13 +177,13 @@ export function HolidayFormDialog({
 
           <FormField
             id="holiday_description"
-            label="Description"
+            label={t("targets:holidayForm.descriptionLabel")}
             error={form.formState.errors.description?.message}
           >
             <Textarea
               id="holiday_description"
               rows={2}
-              placeholder="Optional context"
+              placeholder={t("targets:holidayForm.descriptionPlaceholder")}
               {...form.register("description")}
             />
           </FormField>
@@ -179,18 +195,18 @@ export function HolidayFormDialog({
               onClick={() => onOpenChange(false)}
               disabled={pending}
             >
-              Cancel
+              {t("common:actions.cancel")}
             </Button>
             <Button type="submit" disabled={pending}>
               {pending ? (
                 <>
                   <Loader2 className="size-4 animate-spin" />
-                  Saving…
+                  {t("common:actions.saving")}
                 </>
               ) : isEdit ? (
-                "Save holiday"
+                t("targets:holidayForm.save")
               ) : (
-                "Add holiday"
+                t("targets:holidayForm.add")
               )}
             </Button>
           </DialogFooter>

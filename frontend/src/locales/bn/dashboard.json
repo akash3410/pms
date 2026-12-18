@@ -1,0 +1,122 @@
+{
+  "title": "ড্যাশবোর্ড",
+  "greeting": "আবার স্বাগতম, {{name}}",
+  "greetingFallback": "আবার স্বাগতম",
+  "loadingStatistics": "পরিসংখ্যান লোড হচ্ছে…",
+  "errorTitle": "ড্যাশবোর্ডের পরিসংখ্যান লোড করা যায়নি",
+  "dateRange": "তারিখের সীমা",
+  "dateRangeLabel": "তারিখের সীমা: {{label}}",
+  "ranges": {
+    "today": "আজ",
+    "7d": "গত ৭ দিন",
+    "15d": "গত ১৫ দিন",
+    "30d": "গত ৩০ দিন"
+  },
+  "personal": {
+    "description": "আপনার ওয়ার্কস্পেস — আপনার ভূমিকা যেসব এলাকার অনুমতি দেয় শুধু সেগুলোই এখানে দেখা যায়।",
+    "noPermissions": "আপনার অ্যাকাউন্টে এখনও কোনো কার্যক্রমের অনুমতি নির্ধারিত নেই। ভূমিকা নির্ধারণের জন্য প্রশাসককে বলুন; আপনি নিজের প্রোফাইল এখনও দেখতে পারেন।",
+    "links": {
+      "myWork": "আমার কাজ",
+      "myWorkDescription": "আপনাকে দেওয়া অর্ডার ও তাদের উৎপাদন অবস্থা।",
+      "orders": "অর্ডার",
+      "ordersDescription": "আপনার ভূমিকা যেসব অর্ডার দেখার অনুমতি দেয় সেগুলো দেখুন।",
+      "targets": "লক্ষ্যমাত্রা",
+      "targetsDescription": "লক্ষ্যমাত্রা ও অর্জিত সমাপ্তি ক্রেডিট অনুসরণ করুন।",
+      "profile": "আমার প্রোফাইল",
+      "profileDescription": "আপনার অ্যাকাউন্টের তথ্য দেখুন ও পাসওয়ার্ড পরিবর্তন করুন।"
+    }
+  },
+  "kpi": {
+    "groups": {
+      "primary": "প্রধান সূচক",
+      "production": "উৎপাদন পর্যালোচনা",
+      "performance": "পারফরম্যান্স"
+    },
+    "labels": {
+      "totalOrders": "মোট অর্ডার",
+      "pendingOrders": "অপেক্ষমাণ অর্ডার",
+      "completedOrders": "সম্পন্ন অর্ডার",
+      "productionStaff": "উৎপাদন কর্মী",
+      "cuttingPending": "কাটিং অপেক্ষমাণ",
+      "cuttingCompleted": "কাটিং সম্পন্ন",
+      "sweepingPending": "সুইপিং অপেক্ষমাণ",
+      "sweepingCompleted": "সুইপিং সম্পন্ন",
+      "completedToday": "আজ সম্পন্ন",
+      "completionRate": "সম্পন্নতার হার"
+    },
+    "loadingProduction": "উৎপাদন রিপোর্ট লোড হচ্ছে…",
+    "productionUnavailable": "উৎপাদন রিপোর্ট অনুপলব্ধ"
+  },
+  "employee": {
+    "sectionTitle": "কর্মী অনুযায়ী অর্ডার পারফরম্যান্স",
+    "pickerTitle": "কর্মী",
+    "pickerLabel": "কর্মী: {{name}}",
+    "noEmployees": "কোনো কর্মী নেই",
+    "emptyOptions": "আপনার পরিধিতে কোনো উৎপাদন কর্মী নেই।",
+    "assigned": "ন্যস্ত",
+    "completed": "সম্পন্ন",
+    "pending": "অপেক্ষমাণ",
+    "loading": "কর্মীর পারফরম্যান্স লোড হচ্ছে…",
+    "error": "কর্মীর পারফরম্যান্স এখন অনুপলব্ধ।",
+    "empty": "আপনার পরিধিতে কর্মীর পারফরম্যান্সের কোনো তথ্য নেই।"
+  },
+  "recentOrders": {
+    "title": "সাম্প্রতিক অর্ডার",
+    "viewAll": "সব দেখুন",
+    "loading": "সাম্প্রতিক অর্ডার লোড হচ্ছে…",
+    "error": "সাম্প্রতিক অর্ডার এখন অনুপলব্ধ।",
+    "empty": "এখনও কোনো অর্ডার নেই।"
+  },
+  "weeklyTargets": {
+    "title": "লক্ষ্যমাত্রা",
+    "loading": "লক্ষ্যমাত্রা লোড হচ্ছে…",
+    "daily": "দৈনিক লক্ষ্যমাত্রা",
+    "weekly": "সাপ্তাহিক লক্ষ্যমাত্রা",
+    "monthly": "মাসিক লক্ষ্যমাত্রা",
+    "selectedRange": "নির্বাচিত সীমা",
+    "thisRange": "এই সীমা",
+    "inRange": "{{range}}-এ {{achieved}} / {{target}} ({{percent}}%)",
+    "wholePeriod": "পুরো সময়কাল: {{achieved}} / {{target}} ({{percent}}%)",
+    "periodProgress": "{{achieved}} / {{target}} ({{percent}}%)"
+  },
+  "quickActions": {
+    "title": "দ্রুত কাজ",
+    "myWork": "আমার কাজ",
+    "orders": "অর্ডার",
+    "targets": "লক্ষ্যমাত্রা",
+    "profile": "আমার প্রোফাইল"
+  },
+  "web": {
+    "welcome": "আবার স্বাগতম, {{name}}",
+    "description": "বর্তমান ডেটাবেস অবস্থা থেকে হিসাব করা সরাসরি উৎপাদন পর্যালোচনা।",
+    "refresh": "রিফ্রেশ",
+    "totalOrders": "মোট অর্ডার",
+    "pendingCount": "{{count}}টি অপেক্ষমাণ",
+    "completedToday": "আজ সম্পন্ন",
+    "completedTodayHint": "আজ সকল বিভাগে সম্পন্ন হওয়া অর্ডার",
+    "activeStaff": "সক্রিয় উৎপাদন কর্মী",
+    "activeStaffHint": "উৎপাদন বিভাগের সক্রিয় সদস্য",
+    "completionRate": "সম্পন্নতার হার",
+    "completionRateHint": "সব অর্ডারের মধ্যে সম্পূর্ণ সম্পন্ন হওয়ার অংশ",
+    "targetsConfigured": "নির্ধারিত লক্ষ্যমাত্রা",
+    "completionCredits": "সমাপ্তি ক্রেডিট",
+    "completionCreditsHint": "প্রতি বিভাগ সম্পন্ন করার জন্য একটি ক্রেডিট",
+    "ordersByStatus": "অবস্থা অনুযায়ী অর্ডার",
+    "ordersByStatusDescription": "পুরো সিস্টেমে অর্ডারের সার্বিক অবস্থা।",
+    "employeesByDepartment": "বিভাগ অনুযায়ী কর্মী",
+    "employeesByDepartmentDescription": "সক্রিয় অ্যাকাউন্টের সরাসরি বিভাগীয় সদস্যপদ।",
+    "employeesByRole": "ভূমিকা অনুযায়ী কর্মী",
+    "employeesByRoleDescription": "প্রতিটি RBAC ভূমিকার সক্রিয় ধারক।",
+    "noOrdersRecorded": "কোনো অর্ডার নেই",
+    "noOrdersRecordedDescription": "অর্ডার তৈরি হলে চার্ট দেখা যাবে।",
+    "noDepartmentMemberships": "কোনো বিভাগীয় সদস্যপদ নেই",
+    "noDepartmentMembershipsDescription": "এই চার্ট দেখতে কর্মীদের বিভাগে যুক্ত করুন।",
+    "noRoleAssignments": "কোনো ভূমিকা নির্ধারিত নেই",
+    "noRoleAssignmentsDescription": "এই বিভাজন দেখতে কর্মীদের ভূমিকা দিন।",
+    "noOrdersYet": "এখনও কোনো অর্ডার নেই",
+    "noOrdersYetDescription": "উৎপাদন ট্র্যাকিং শুরু করতে একটি অর্ডার তৈরি করুন।",
+    "completionUnavailable": "সম্পন্নতার হার অনুপলব্ধ: {{message}}",
+    "employeesSeries": "কর্মী",
+    "refreshAccessTitle": "সার্ভার থেকে প্রবেশাধিকার রিফ্রেশ হয়েছে।"
+  }
+}

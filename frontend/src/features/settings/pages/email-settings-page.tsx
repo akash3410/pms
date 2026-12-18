@@ -1,5 +1,6 @@
 import { Loader2, MailCheck, Save, Send } from "lucide-react"
 import * as React from "react"
+import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 import axios from "axios"
 
@@ -51,6 +52,7 @@ const EMPTY: Draft = {
 }
 
 export function EmailSettingsPage() {
+  const { t } = useTranslation()
   const { isSuperuser } = useAccess()
   const query = useEmailConfiguration(true)
   const update = useUpdateEmailConfiguration()
@@ -78,14 +80,14 @@ export function EmailSettingsPage() {
     setDirty(false)
   }, [query.data])
 
-  if (query.isPending) return <LoadingState label="Loading email configuration…" />
+  if (query.isPending) return <LoadingState label={t("settings:email.loading")} />
   if (query.isError) {
     return (
       <div className="space-y-4">
-        <PageHeader title="Email configuration" crumbs={[{ label: "Email" }]} />
+        <PageHeader title={t("settings:email.title")} crumbs={[{ label: t("navigation:breadcrumbs.email") }]} />
         <ErrorState
           error={query.error}
-          title="Could not load the email configuration"
+          title={t("settings:email.errorTitle")}
           onRetry={() => void query.refetch()}
         />
       </div>
@@ -112,7 +114,7 @@ export function EmailSettingsPage() {
         use_ssl: draft.use_ssl,
         is_active: draft.is_active,
       })
-      toast.success("Email configuration saved.")
+      toast.success(t("settings:email.savedToast"))
       setDirty(false)
     } catch (caught) {
       setError(normalizeError(caught).detail)
@@ -139,18 +141,16 @@ export function EmailSettingsPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Email configuration"
-        description="SMTP transport used for invitations, verification and password resets."
-        crumbs={[{ label: "Email configuration" }]}
-        actions={isSuperuser ? <Badge variant="info">Superuser</Badge> : null}
+        title={t("settings:email.title")}
+        description={t("settings:email.description")}
+        crumbs={[{ label: t("navigation:breadcrumbs.emailConfig") }]}
+        actions={isSuperuser ? <Badge variant="info">{t("common:labels.superuser")}</Badge> : null}
       />
 
       <Alert>
         <MailCheck />
         <AlertDescription>
-          Passwords are never accepted or stored by the API. Put the SMTP password
-          in the environment variable named below and manage it through your secret
-          manager.
+          {t("settings:email.passwordNote")}
         </AlertDescription>
       </Alert>
 
@@ -158,13 +158,13 @@ export function EmailSettingsPage() {
         <div className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
           <Card>
             <CardHeader>
-              <CardTitle>SMTP transport</CardTitle>
+              <CardTitle>{t("settings:email.transport")}</CardTitle>
               <CardDescription>
-                Current status:{" "}
+                {t("settings:email.currentStatus")}{" "}
                 {config.is_active ? (
-                  <Badge variant="success">Active</Badge>
+                  <Badge variant="success">{t("settings:email.active")}</Badge>
                 ) : (
-                  <Badge variant="neutral">Inactive</Badge>
+                  <Badge variant="neutral">{t("settings:email.inactive")}</Badge>
                 )}
               </CardDescription>
             </CardHeader>
@@ -176,14 +176,14 @@ export function EmailSettingsPage() {
               ) : null}
 
               <div className="grid gap-3 sm:grid-cols-2">
-                <FormField id="smtp-host" label="Host" required>
+                <FormField id="smtp-host" label={t("settings:email.host")} required>
                   <Input
                     id="smtp-host"
                     value={draft.host}
                     onChange={(event) => set("host", event.target.value)}
                   />
                 </FormField>
-                <FormField id="smtp-port" label="Port" required>
+                <FormField id="smtp-port" label={t("settings:email.port")} required>
                   <Input
                     id="smtp-port"
                     type="number"
@@ -193,14 +193,14 @@ export function EmailSettingsPage() {
                     onChange={(event) => set("port", event.target.value)}
                   />
                 </FormField>
-                <FormField id="smtp-user" label="Username">
+                <FormField id="smtp-user" label={t("settings:email.username")}>
                   <Input
                     id="smtp-user"
                     value={draft.username}
                     onChange={(event) => set("username", event.target.value)}
                   />
                 </FormField>
-                <FormField id="smtp-from" label="From address" required>
+                <FormField id="smtp-from" label={t("settings:email.fromAddress")} required>
                   <Input
                     id="smtp-from"
                     type="email"
@@ -210,9 +210,9 @@ export function EmailSettingsPage() {
                 </FormField>
                 <FormField
                   id="smtp-env"
-                  label="Password environment variable"
+                  label={t("settings:email.passwordEnvVar")}
                   required
-                  description="The API reads the SMTP password from this variable."
+                  description={t("settings:email.passwordEnvVarDescription")}
                 >
                   <Input
                     id="smtp-env"
@@ -220,7 +220,7 @@ export function EmailSettingsPage() {
                     onChange={(event) => set("password_env_var", event.target.value)}
                   />
                 </FormField>
-                <FormField id="smtp-timeout" label="Timeout (seconds)">
+                <FormField id="smtp-timeout" label={t("settings:email.timeout")}>
                   <Input
                     id="smtp-timeout"
                     type="number"
@@ -239,7 +239,7 @@ export function EmailSettingsPage() {
                     checked={draft.use_tls}
                     onCheckedChange={(checked) => set("use_tls", checked)}
                   />
-                  <Label htmlFor="smtp-tls">STARTTLS</Label>
+                  <Label htmlFor="smtp-tls">{t("settings:email.starttls")}</Label>
                 </div>
                 <div className="flex items-center gap-2">
                   <Switch
@@ -247,7 +247,7 @@ export function EmailSettingsPage() {
                     checked={draft.use_ssl}
                     onCheckedChange={(checked) => set("use_ssl", checked)}
                   />
-                  <Label htmlFor="smtp-ssl">Implicit SSL</Label>
+                  <Label htmlFor="smtp-ssl">{t("settings:email.implicitSsl")}</Label>
                 </div>
                 <div className="flex items-center gap-2">
                   <Switch
@@ -255,7 +255,7 @@ export function EmailSettingsPage() {
                     checked={draft.is_active}
                     onCheckedChange={(checked) => set("is_active", checked)}
                   />
-                  <Label htmlFor="smtp-active">Enabled</Label>
+                  <Label htmlFor="smtp-active">{t("settings:email.enabled")}</Label>
                 </div>
               </div>
 
@@ -263,18 +263,18 @@ export function EmailSettingsPage() {
 
               <div className="flex items-center justify-between gap-3">
                 <p className="text-xs text-muted-foreground">
-                  TLS and SSL are mutually exclusive transports.
+                  {t("settings:email.transportNote")}
                 </p>
                 <Button onClick={() => void save()} disabled={!dirty || update.isPending}>
                   {update.isPending ? (
                     <>
                       <Loader2 className="size-4 animate-spin" />
-                      Saving…
+                      {t("common:actions.saving")}
                     </>
                   ) : (
                     <>
                       <Save className="size-4" />
-                      Save configuration
+                      {t("settings:email.save")}
                     </>
                   )}
                 </Button>
@@ -285,42 +285,41 @@ export function EmailSettingsPage() {
           <div className="space-y-5">
             <Card>
               <CardHeader>
-                <CardTitle>Credential status</CardTitle>
+                <CardTitle>{t("settings:email.credentialStatus")}</CardTitle>
               </CardHeader>
               <CardContent className="space-y-3 text-sm">
                 <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Password present</span>
+                  <span className="text-muted-foreground">{t("settings:email.passwordPresent")}</span>
                   {config.has_password ? (
-                    <Badge variant="success">Detected</Badge>
+                    <Badge variant="success">{t("settings:email.detected")}</Badge>
                   ) : (
-                    <Badge variant="destructive">Missing</Badge>
+                    <Badge variant="destructive">{t("settings:email.missing")}</Badge>
                   )}
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted-foreground">Environment variable</span>
+                  <span className="text-muted-foreground">{t("settings:email.environmentVariable")}</span>
                   <code className="text-xs">{config.password_env_var}</code>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Set the variable on the server and restart the API process. The UI
-                  never receives the value.
+                  {t("settings:email.credentialNote")}
                 </p>
               </CardContent>
             </Card>
 
             <Card>
               <CardHeader>
-                <CardTitle>Send a test email</CardTitle>
+                <CardTitle>{t("settings:email.testTitle")}</CardTitle>
                 <CardDescription>
-                  Uses the saved configuration; unsaved edits are ignored.
+                  {t("settings:email.testDescription")}
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
                 <div className="space-y-1.5">
-                  <Label htmlFor="test-email">Recipient</Label>
+                  <Label htmlFor="test-email">{t("settings:email.recipient")}</Label>
                   <Input
                     id="test-email"
                     type="email"
-                    placeholder="Defaults to your account email"
+                    placeholder={t("settings:email.recipientPlaceholder")}
                     value={testAddress}
                     onChange={(event) => setTestAddress(event.target.value)}
                   />
@@ -334,12 +333,12 @@ export function EmailSettingsPage() {
                   {test.isPending ? (
                     <>
                       <Loader2 className="size-4 animate-spin" />
-                      Sending…
+                      {t("settings:email.sending")}
                     </>
                   ) : (
                     <>
                       <Send className="size-4" />
-                      Send test
+                      {t("settings:email.sendTest")}
                     </>
                   )}
                 </Button>

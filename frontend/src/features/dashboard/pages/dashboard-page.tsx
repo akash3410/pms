@@ -13,6 +13,7 @@ import {
 } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
 import * as React from "react"
+import { useTranslation } from "react-i18next"
 import { Link } from "react-router-dom"
 import {
   Bar,
@@ -51,6 +52,7 @@ import {
   useDashboardReport,
   useProductionReport,
 } from "@/features/reports/hooks"
+import { enumLabel } from "@/i18n/labels"
 import { formatNumber, humanize } from "@/lib/format"
 
 const STATUS_COLORS: Record<string, string> = {
@@ -100,43 +102,43 @@ interface QuickLink {
 const QUICK_LINKS: QuickLink[] = [
   {
     to: "/production",
-    label: "My work",
-    description: "See the orders assigned to you and update their production status.",
+    label: "navigation:items.myWork",
+    description: "dashboard:personal.links.myWorkDescription",
     icon: Workflow,
     permissions: ["production.update_status"],
   },
   {
     to: "/orders",
-    label: "Orders",
-    description: "Browse the orders your role allows you to see.",
+    label: "navigation:items.orders",
+    description: "dashboard:personal.links.ordersDescription",
     icon: ClipboardList,
     permissions: ["orders.view_order"],
   },
   {
     to: "/tasks",
-    label: "Tasks",
-    description: "Work through the task queues for your department.",
+    label: "navigation:items.tasks",
+    description: "navigation:descriptions.tasks",
     icon: Layers,
     permissions: ["tasks.view_tasks"],
   },
   {
     to: "/targets",
-    label: "Targets",
-    description: "Track targets and the completion credits you have earned.",
+    label: "navigation:items.targets",
+    description: "dashboard:personal.links.targetsDescription",
     icon: Target,
     permissions: ["targets.view_targets"],
   },
   {
     to: "/employees",
-    label: "Employees",
-    description: "View the employees your role allows you to see.",
+    label: "navigation:items.employees",
+    description: "navigation:descriptions.employees",
     icon: Users,
     permissions: ["employees.view_employee"],
   },
   {
     to: "/profile",
-    label: "My profile",
-    description: "Review your account details and change your password.",
+    label: "dashboard:personal.links.profile",
+    description: "dashboard:personal.links.profileDescription",
     icon: UserRound,
     permissions: [],
   },
@@ -144,6 +146,7 @@ const QUICK_LINKS: QuickLink[] = [
 
 /** Landing page for accounts that may not read the operational reports. */
 function PersonalDashboard() {
+  const { t } = useTranslation()
   const { user } = useSession()
   const { canAny } = useAccess()
   const links = QUICK_LINKS.filter(
@@ -156,15 +159,14 @@ function PersonalDashboard() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title={user ? `Welcome back, ${user.full_name.split(" ")[0]}` : "Dashboard"}
-        description="Your workspace — only the areas your role allows are shown here."
+        title={user ? t("dashboard:greeting", { name: user.full_name.split(" ")[0] }) : t("dashboard:title")}
+        description={t("dashboard:personal.description")}
       />
 
       {!hasOperationalDestination ? (
         <Alert>
           <AlertDescription>
-            No operational permissions are assigned to your account yet. Ask an
-            administrator to assign a role; you can still review your profile.
+            {t("dashboard:personal.noPermissions")}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -182,8 +184,8 @@ function PersonalDashboard() {
                     </div>
                     <ArrowRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
                   </div>
-                  <CardTitle className="pt-2">{link.label}</CardTitle>
-                  <CardDescription>{link.description}</CardDescription>
+                  <CardTitle className="pt-2">{t(link.label)}</CardTitle>
+                  <CardDescription>{t(link.description)}</CardDescription>
                 </CardHeader>
               </Card>
             </Link>
@@ -196,6 +198,7 @@ function PersonalDashboard() {
 
 /** Full statistical dashboard, shown when the account holds `reports.view_reports`. */
 function ReportsDashboard() {
+  const { t } = useTranslation()
   const { user } = useSession()
   const dashboard = useDashboardReport()
   const production = useProductionReport()
@@ -208,7 +211,7 @@ function ReportsDashboard() {
   if (dashboard.isPending) {
     return (
       <div className="space-y-5">
-        <PageHeader title="Dashboard" />
+        <PageHeader title={t("dashboard:title")} />
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {Array.from({ length: 4 }).map((_, index) => (
             <CardSkeleton key={index} />
@@ -239,10 +242,10 @@ function ReportsDashboard() {
   if (dashboard.isError) {
     return (
       <div className="space-y-5">
-        <PageHeader title="Dashboard" />
+        <PageHeader title={t("dashboard:title")} />
         <ErrorState
           error={dashboard.error}
-          title="Could not load dashboard statistics"
+          title={t("dashboard:errorTitle")}
           onRetry={refresh}
         />
       </div>
@@ -252,13 +255,13 @@ function ReportsDashboard() {
   const data = dashboard.data
   const statusData = (["PENDING", "IN_PROGRESS", "COMPLETED"] as const).map(
     (status) => ({
-      name: humanize(status),
+      name: enumLabel("overall", status),
       key: status,
       value: data.orders_by_status[status] ?? 0,
     }),
   )
   const departmentData = Object.entries(data.employees_by_department).map(
-    ([code, count]) => ({ name: humanize(code), value: count }),
+    ([code, count]) => ({ name: enumLabel("department", code), value: count }),
   )
   const roleData = Object.entries(data.employees_by_role).map(([code, count]) => ({
     name: humanize(code),
@@ -269,69 +272,69 @@ function ReportsDashboard() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title={user ? `Welcome back, ${user.full_name.split(" ")[0]}` : "Dashboard"}
-        description="Live production overview computed from the current database state."
+        title={user ? t("dashboard:greeting", { name: user.full_name.split(" ")[0] }) : t("dashboard:title")}
+        description={t("dashboard:web.description")}
         actions={
           <Button variant="outline" size="sm" onClick={refresh}>
             <RefreshCw
               className={dashboard.isFetching ? "size-4 animate-spin" : "size-4"}
             />
-            Refresh
+            {t("dashboard:web.refresh")}
           </Button>
         }
       />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
-          label="Total orders"
+          label={t("dashboard:web.totalOrders")}
           value={formatNumber(data.orders_total)}
           icon={ClipboardList}
-          hint={`${formatNumber(data.orders_by_status.PENDING ?? 0)} pending`}
+          hint={t("dashboard:web.pendingCount", { count: formatNumber(data.orders_by_status.PENDING ?? 0) })}
         />
         <KpiCard
-          label="Completed today"
+          label={t("dashboard:web.completedToday")}
           value={formatNumber(data.orders_completed_today)}
           icon={CheckCircle2}
-          hint="Orders finished on all departments today"
+          hint={t("dashboard:web.completedTodayHint")}
         />
         <KpiCard
-          label="Active production staff"
+          label={t("dashboard:web.activeStaff")}
           value={formatNumber(data.active_employees)}
           icon={Users}
-          hint="Active members of production departments"
+          hint={t("dashboard:web.activeStaffHint")}
         />
         <KpiCard
-          label="Completion rate"
+          label={t("dashboard:web.completionRate")}
           value={
             production.data
-              ? `${Math.round(production.data.completion_rate_percent)}%`
+              ? `${formatNumber(Math.round(production.data.completion_rate_percent))}%`
               : "—"
           }
           icon={Activity}
-          hint="Share of all orders fully completed"
+          hint={t("dashboard:web.completionRateHint")}
         />
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <KpiCard
-          label="Targets configured"
+          label={t("dashboard:web.targetsConfigured")}
           value={formatNumber(data.targets_total)}
           icon={Target}
         />
         <KpiCard
-          label="Completion credits"
+          label={t("dashboard:web.completionCredits")}
           value={formatNumber(data.completion_credits_total)}
           icon={Trophy}
-          hint="One credit per department completion"
+          hint={t("dashboard:web.completionCreditsHint")}
         />
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle>Orders by status</CardTitle>
+            <CardTitle>{t("dashboard:web.ordersByStatus")}</CardTitle>
             <CardDescription>
-              Overall order status across the whole system.
+              {t("dashboard:web.ordersByStatusDescription")}
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -374,8 +377,8 @@ function ReportsDashboard() {
             ) : (
               <EmptyState
                 icon={ClipboardList}
-                title="No orders recorded"
-                description="Charts appear once orders exist."
+                title={t("dashboard:web.noOrdersRecorded")}
+                description={t("dashboard:web.noOrdersRecordedDescription")}
                 className="py-10"
               />
             )}
@@ -384,9 +387,9 @@ function ReportsDashboard() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Employees by department</CardTitle>
+            <CardTitle>{t("dashboard:web.employeesByDepartment")}</CardTitle>
             <CardDescription>
-              Live department memberships of active accounts.
+              {t("dashboard:web.employeesByDepartmentDescription")}
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -416,15 +419,15 @@ function ReportsDashboard() {
                         fontSize: 12,
                       }}
                     />
-                    <Bar dataKey="value" name="Employees" radius={[6, 6, 0, 0]} fill="var(--chart-1)" />
+                    <Bar dataKey="value" name={t("dashboard:web.employeesSeries")} radius={[6, 6, 0, 0]} fill="var(--chart-1)" />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
             ) : (
               <EmptyState
                 icon={Users}
-                title="No department memberships"
-                description="Assign employees to a department to see this chart."
+                title={t("dashboard:web.noDepartmentMemberships")}
+                description={t("dashboard:web.noDepartmentMembershipsDescription")}
                 className="py-10"
               />
             )}
@@ -437,12 +440,12 @@ function ReportsDashboard() {
           <CardHeader className="border-b border-border py-4">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <CardTitle>Recent orders</CardTitle>
-                <CardDescription>The five most recently created orders.</CardDescription>
+                <CardTitle>{t("dashboard:recentOrders.title")}</CardTitle>
+                <CardDescription>{t("dashboard:recentOrders.title")}</CardDescription>
               </div>
               <Can permission="orders.view_order">
                 <Button variant="outline" size="sm" asChild>
-                  <Link to="/orders">View all</Link>
+                  <Link to="/orders">{t("common:actions.viewAll")}</Link>
                 </Button>
               </Can>
             </div>
@@ -451,8 +454,8 @@ function ReportsDashboard() {
             {data.recent_orders.length === 0 ? (
               <EmptyState
                 icon={ClipboardList}
-                title="No orders yet"
-                description="Create an order to start production tracking."
+                title={t("dashboard:web.noOrdersYet")}
+                description={t("dashboard:web.noOrdersYetDescription")}
                 className="py-10"
               />
             ) : (
@@ -462,8 +465,8 @@ function ReportsDashboard() {
                     <div className="min-w-0">
                       <p className="truncate font-medium">{order.order_number}</p>
                       <p className="truncate text-xs text-muted-foreground">
-                        {order.cutting_man?.full_name ?? "Unassigned"} ·{" "}
-                        {order.operator?.full_name ?? "Unassigned"}
+                        {order.cutting_man?.full_name ?? t("common:labels.unassigned")} ·{" "}
+                        {order.operator?.full_name ?? t("common:labels.unassigned")}
                       </p>
                     </div>
                     <OverallStatusBadge status={order.overall_status} />
@@ -476,15 +479,15 @@ function ReportsDashboard() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Employees by role</CardTitle>
-            <CardDescription>Active holders of each RBAC role.</CardDescription>
+            <CardTitle>{t("dashboard:web.employeesByRole")}</CardTitle>
+            <CardDescription>{t("dashboard:web.employeesByRoleDescription")}</CardDescription>
           </CardHeader>
           <CardContent>
             {roleData.length === 0 ? (
               <EmptyState
                 icon={Users}
-                title="No role assignments"
-                description="Assign roles to employees to see this breakdown."
+                title={t("dashboard:web.noRoleAssignments")}
+                description={t("dashboard:web.noRoleAssignmentsDescription")}
                 className="py-10"
               />
             ) : (
@@ -508,7 +511,7 @@ function ReportsDashboard() {
       {production.isError ? (
         <Alert>
           <AlertDescription>
-            Completion rate is unavailable: {String((production.error as Error)?.message ?? "")}
+            {t("dashboard:web.completionUnavailable", { message: String((production.error as Error)?.message ?? "") })}
           </AlertDescription>
         </Alert>
       ) : null}

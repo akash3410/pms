@@ -1,4 +1,5 @@
 import * as React from "react"
+import { useTranslation } from "react-i18next"
 import { Outlet, useLocation } from "react-router-dom"
 
 import { findNavItemByPath } from "@/app/navigation"
@@ -22,6 +23,7 @@ export function useShellTrail(trail: Crumb[]) {
 }
 
 export function AppShell() {
+  const { t } = useTranslation()
   const location = useLocation()
   const [mobileOpen, setMobileOpen] = React.useState(false)
   const [trail, setTrail] = React.useState<Crumb[]>([])
@@ -32,19 +34,22 @@ export function AppShell() {
   }, [location.pathname])
 
   const sectionItem = findNavItemByPath(location.pathname)
+  const sectionLabel = sectionItem ? t(sectionItem.label) : undefined
   const baseCrumbs: Crumb[] = sectionItem
     ? [
-        { label: "Home", to: "/" },
-        ...(sectionItem.to === "/" ? [] : [{ label: sectionItem.label, to: sectionItem.to }]),
+        { label: t("navigation:breadcrumbs.home"), to: "/" },
+        ...(sectionItem.to === "/" || !sectionLabel
+          ? []
+          : [{ label: sectionLabel, to: sectionItem.to }]),
       ]
-    : [{ label: "Home", to: "/" }]
+    : [{ label: t("navigation:breadcrumbs.home"), to: "/" }]
 
   const crumbs = React.useMemo(() => {
     if (trail.length === 0) return baseCrumbs
     // Page-provided trail wins, but keep the section crumb as its root.
-    return [{ label: "Home", to: "/" }, ...trail]
+    return [{ label: t("navigation:breadcrumbs.home"), to: "/" }, ...trail]
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trail, location.pathname, sectionItem?.label])
+  }, [trail, location.pathname, sectionLabel])
 
   const contextValue = React.useMemo<ShellContextValue>(
     () => ({ setTrail }),
@@ -55,7 +60,7 @@ export function AppShell() {
     <ShellContext.Provider value={contextValue}>
       <div className="flex h-full min-h-screen bg-background">
         <a href="#main-content" className="skip-link">
-          Skip to content
+          {t("navigation:sidebar.skipToContent")}
         </a>
         <Sidebar mobileOpen={mobileOpen} onMobileClose={() => setMobileOpen(false)} />
         <div className="flex min-w-0 flex-1 flex-col">

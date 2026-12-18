@@ -1,5 +1,6 @@
 import { Plus, Power, UserCog, Users } from "lucide-react"
 import * as React from "react"
+import { useTranslation } from "react-i18next"
 import { Link, useNavigate, useSearchParams } from "react-router-dom"
 import { useQuery } from "@tanstack/react-query"
 
@@ -30,6 +31,7 @@ import { formatDate } from "@/lib/format"
 const PAGE_SIZES = [10, 20, 50, 100]
 
 export function EmployeesListPage() {
+  const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
   const { can } = useAccess()
@@ -72,15 +74,15 @@ export function EmployeesListPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Employees"
-        description="Accounts are deactivated, never deleted, so production history stays intact."
-        crumbs={[{ label: "Employees" }]}
+        title={t("employees:title")}
+        description={t("employees:list.description")}
+        crumbs={[{ label: t("employees:title") }]}
         actions={
           <Can permission="employees.create_employee">
             <Button asChild>
               <Link to="/employees/new">
                 <Plus className="size-4" />
-                New employee
+                {t("employees:list.newEmployee")}
               </Link>
             </Button>
           </Can>
@@ -92,20 +94,20 @@ export function EmployeesListPage() {
           <SearchInput
             value={search}
             onChange={(value) => updateParams({ search: value || undefined })}
-            placeholder="Name, code, username or email…"
-            label="Search employees"
+            placeholder={t("employees:list.searchPlaceholder")}
+            label={t("employees:list.searchLabel")}
           />
           <FilterSelect
-            label="Sort employees"
-            placeholder="Sort"
+            label={t("employees:list.sortLabel")}
+            placeholder={t("targets:filters.sort")}
             value={ordering}
-            allLabel="Employee code ↑"
+            allLabel={t("employees:list.sortCodeAsc")}
             onChange={(value) => updateParams({ ordering: value })}
             options={[
-              { value: "-employee_code", label: "Employee code ↓" },
-              { value: "full_name", label: "Name ↑" },
-              { value: "-full_name", label: "Name ↓" },
-              { value: "-date_joined", label: "Newest first" },
+              { value: "-employee_code", label: t("employees:list.sortCodeDesc") },
+              { value: "full_name", label: t("employees:list.sortNameAsc") },
+              { value: "-full_name", label: t("employees:list.sortNameDesc") },
+              { value: "-date_joined", label: t("employees:list.sortNewest") },
             ]}
           />
         </Toolbar>
@@ -117,18 +119,22 @@ export function EmployeesListPage() {
         ) : rows.length === 0 ? (
           <EmptyState
             icon={Users}
-            title={search ? "No employees match this search" : "No employees yet"}
+            title={
+              search
+                ? t("employees:list.emptySearchTitle")
+                : t("employees:list.emptyTitle")
+            }
             description={
               search
-                ? "Try a different name, employee code, username or email."
-                : "Create the first employee account, or invite one by email."
+                ? t("employees:list.emptySearchDescription")
+                : t("employees:list.emptyDescription")
             }
             action={
               <Can permission="employees.create_employee">
                 <Button size="sm" asChild>
                   <Link to="/employees/new">
                     <Plus className="size-4" />
-                    New employee
+                    {t("employees:list.newEmployee")}
                   </Link>
                 </Button>
               </Can>
@@ -140,12 +146,14 @@ export function EmployeesListPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Employee</TableHead>
-                    <TableHead>Username</TableHead>
-                    <TableHead>Roles</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Joined</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
+                    <TableHead>{t("employees:list.column.employee")}</TableHead>
+                    <TableHead>{t("employees:list.column.username")}</TableHead>
+                    <TableHead>{t("employees:list.column.roles")}</TableHead>
+                    <TableHead>{t("employees:list.column.status")}</TableHead>
+                    <TableHead>{t("employees:list.column.joined")}</TableHead>
+                    <TableHead className="text-right">
+                      {t("employees:list.column.actions")}
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -168,7 +176,9 @@ export function EmployeesListPage() {
                       <TableCell>
                         <div className="flex flex-wrap gap-1">
                           {employee.roles.length === 0 ? (
-                            <span className="text-xs text-muted-foreground">None</span>
+                            <span className="text-xs text-muted-foreground">
+                              {t("employees:list.none")}
+                            </span>
                           ) : (
                             employee.roles.map((role) => (
                               <Badge key={role} variant="outline">
@@ -180,7 +190,9 @@ export function EmployeesListPage() {
                       </TableCell>
                       <TableCell>
                         <Badge variant={employee.is_active ? "success" : "neutral"}>
-                          {employee.is_active ? "Active" : "Inactive"}
+                          {employee.is_active
+                            ? t("common:labels.active")
+                            : t("common:labels.inactive")}
                         </Badge>
                       </TableCell>
                       <TableCell className="text-sm text-muted-foreground">
@@ -195,7 +207,7 @@ export function EmployeesListPage() {
                               onClick={() => setEditing(employee)}
                             >
                               <UserCog className="size-4" />
-                              Edit
+                              {t("employees:list.edit")}
                             </Button>
                           ) : null}
                           {canChangeStatus ? (
@@ -205,7 +217,9 @@ export function EmployeesListPage() {
                               onClick={() => setStatusTarget(employee)}
                             >
                               <Power className="size-4" />
-                              {employee.is_active ? "Deactivate" : "Reactivate"}
+                              {employee.is_active
+                                ? t("employees:list.deactivate")
+                                : t("employees:list.reactivate")}
                             </Button>
                           ) : null}
                         </div>
@@ -232,13 +246,15 @@ export function EmployeesListPage() {
                       </p>
                     </div>
                     <Badge variant={employee.is_active ? "success" : "neutral"}>
-                      {employee.is_active ? "Active" : "Inactive"}
+                      {employee.is_active
+                        ? t("common:labels.active")
+                        : t("common:labels.inactive")}
                     </Badge>
                   </div>
                   <p className="text-xs text-muted-foreground">
                     {employee.roles.length > 0
                       ? employee.roles.join(", ")
-                      : "No roles"}
+                      : t("employees:list.noRoles")}
                   </p>
                   <div className="flex gap-1">
                     {canEdit ? (
@@ -247,7 +263,7 @@ export function EmployeesListPage() {
                         size="sm"
                         onClick={() => setEditing(employee)}
                       >
-                        Edit
+                        {t("employees:list.edit")}
                       </Button>
                     ) : null}
                     {canChangeStatus ? (
@@ -256,7 +272,9 @@ export function EmployeesListPage() {
                         size="sm"
                         onClick={() => setStatusTarget(employee)}
                       >
-                        {employee.is_active ? "Deactivate" : "Reactivate"}
+                        {employee.is_active
+                          ? t("employees:list.deactivate")
+                          : t("employees:list.reactivate")}
                       </Button>
                     ) : null}
                     <Button
@@ -264,7 +282,7 @@ export function EmployeesListPage() {
                       size="sm"
                       onClick={() => navigate(`/employees/${employee.id}`)}
                     >
-                      View
+                      {t("employees:list.view")}
                     </Button>
                   </div>
                 </li>

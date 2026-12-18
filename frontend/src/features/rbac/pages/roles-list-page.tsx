@@ -1,5 +1,6 @@
 import { Copy, Loader2, Plus, ShieldCheck, Trash2 } from "lucide-react"
 import * as React from "react"
+import { useTranslation } from "react-i18next"
 import { Link, useNavigate, useSearchParams } from "react-router-dom"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -40,6 +41,7 @@ import {
 } from "@/features/rbac/hooks"
 import { rolesApi } from "@/features/rbac/api"
 import type { Role } from "@/features/rbac/types"
+import i18n from "@/i18n"
 import { normalizeError } from "@/lib/api/errors"
 import { formatDate } from "@/lib/format"
 import { z } from "zod"
@@ -47,12 +49,18 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import { useForm } from "react-hook-form"
 
 const createSchema = z.object({
-  name: z.string().trim().min(1, "Role name is required.").max(80),
+  name: z
+    .string()
+    .trim()
+    .min(1, { error: () => i18n.t("validation:roleNameRequired") })
+    .max(80),
   code: z
     .string()
     .trim()
     .max(64)
-    .regex(/^[A-Za-z0-9_]*$/, "Use letters, digits and underscores only.")
+    .regex(/^[A-Za-z0-9_]*$/, {
+      error: () => i18n.t("validation:underscoresOnly"),
+    })
     .optional(),
   description: z.string().max(500).optional(),
 })
@@ -65,6 +73,7 @@ function CreateRoleDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const { t } = useTranslation()
   const createRole = useCreateRole()
   const [formError, setFormError] = React.useState<string | null>(null)
   const form = useForm<CreateValues>({
@@ -88,7 +97,9 @@ function CreateRoleDialog({
         description: values.description,
         ...(values.code ? { code: values.code } : {}),
       })
-      toast.success(`Role ${role.code} created.`)
+      toast.success(
+        t("users:rolesList.createdToast", { code: role.code }),
+      )
       onOpenChange(false)
     } catch (error) {
       const apiError = normalizeError(error)
@@ -108,9 +119,9 @@ function CreateRoleDialog({
     >
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>New role</DialogTitle>
+          <DialogTitle>{t("users:rolesList.create.title")}</DialogTitle>
           <DialogDescription>
-            New roles start with no permissions. Grant them after creating the role.
+            {t("users:rolesList.create.description")}
           </DialogDescription>
         </DialogHeader>
 
@@ -123,7 +134,7 @@ function CreateRoleDialog({
         <form onSubmit={onSubmit} className="space-y-4" noValidate>
           <FormField
             id="role_name"
-            label="Name"
+            label={t("users:rolesList.create.name")}
             required
             error={form.formState.errors.name?.message}
           >
@@ -132,16 +143,20 @@ function CreateRoleDialog({
 
           <FormField
             id="role_code"
-            label="Code"
+            label={t("users:rolesList.create.code")}
             error={form.formState.errors.code?.message}
-            description="Optional. Defaults to a slug of the name; codes are stable."
+            description={t("users:rolesList.create.codeHint")}
           >
-            <Input id="role_code" placeholder="SUPERVISOR" {...form.register("code")} />
+            <Input
+              id="role_code"
+              placeholder={t("users:rolesList.create.codePlaceholder")}
+              {...form.register("code")}
+            />
           </FormField>
 
           <FormField
             id="role_description"
-            label="Description"
+            label={t("users:rolesList.create.descriptionLabel")}
             error={form.formState.errors.description?.message}
           >
             <Textarea id="role_description" rows={3} {...form.register("description")} />
@@ -154,16 +169,16 @@ function CreateRoleDialog({
               onClick={() => onOpenChange(false)}
               disabled={createRole.isPending}
             >
-              Cancel
+              {t("common:actions.cancel")}
             </Button>
             <Button type="submit" disabled={createRole.isPending}>
               {createRole.isPending ? (
                 <>
                   <Loader2 className="size-4 animate-spin" />
-                  Creating…
+                  {t("users:rolesList.create.creating")}
                 </>
               ) : (
-                "Create role"
+                t("users:rolesList.create.create")
               )}
             </Button>
           </DialogFooter>
@@ -180,6 +195,7 @@ function DuplicateRoleDialog({
   role: Role
   onClose: () => void
 }) {
+  const { t } = useTranslation()
   const createRole = useCreateRole()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -187,7 +203,7 @@ function DuplicateRoleDialog({
   const form = useForm<CreateValues>({
     resolver: zodResolver(createSchema),
     defaultValues: {
-      name: `${role.name} (copy)`,
+      name: `${role.name} (${t("users:rolesList.duplicateDialog.copySuffix")})`,
       code: "",
       description: role.description,
     },
@@ -209,10 +225,18 @@ function DuplicateRoleDialog({
       }))
       try {
         await rolesApi.setPermissions(created.id, grants)
-        toast.success(`Role ${created.code} created with ${grants.length} permissions.`)
+        toast.success(
+          t("users:rolesList.duplicateDialog.createdToast", {
+            code: created.code,
+            count: grants.length,
+          }),
+        )
       } catch (error) {
         toast.error(
-          `Role ${created.code} was created, but copying permissions failed: ${normalizeError(error).detail}`,
+          t("users:rolesList.duplicateDialog.failedToast", {
+            code: created.code,
+            detail: normalizeError(error).detail,
+          }),
         )
       }
       await queryClient.invalidateQueries({ queryKey: ["rbac"] })
@@ -236,10 +260,13 @@ function DuplicateRoleDialog({
     >
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Duplicate role {role.code}</DialogTitle>
+          <DialogTitle>
+            {t("users:rolesList.duplicateDialog.title", { code: role.code })}
+          </DialogTitle>
           <DialogDescription>
-            The new role copies this role's {role.permissions.length} permission
-            grants and scopes. User assignments and audit history are not copied.
+            {t("users:rolesList.duplicateDialog.description", {
+              count: role.permissions.length,
+            })}
           </DialogDescription>
         </DialogHeader>
 
@@ -252,7 +279,7 @@ function DuplicateRoleDialog({
         <form onSubmit={onSubmit} className="space-y-4" noValidate>
           <FormField
             id="duplicate_name"
-            label="Name"
+            label={t("users:rolesList.duplicateDialog.name")}
             required
             error={form.formState.errors.name?.message}
           >
@@ -260,15 +287,19 @@ function DuplicateRoleDialog({
           </FormField>
           <FormField
             id="duplicate_code"
-            label="Code"
+            label={t("users:rolesList.duplicateDialog.code")}
             error={form.formState.errors.code?.message}
-            description="Optional and permanent. Defaults to a slug of the name."
+            description={t("users:rolesList.duplicateDialog.codeHint")}
           >
-            <Input id="duplicate_code" placeholder="SUPERVISOR" {...form.register("code")} />
+            <Input
+              id="duplicate_code"
+              placeholder={t("users:rolesList.duplicateDialog.codePlaceholder")}
+              {...form.register("code")}
+            />
           </FormField>
           <FormField
             id="duplicate_description"
-            label="Description"
+            label={t("users:rolesList.duplicateDialog.descriptionLabel")}
             error={form.formState.errors.description?.message}
           >
             <Textarea
@@ -284,16 +315,16 @@ function DuplicateRoleDialog({
               onClick={onClose}
               disabled={createRole.isPending}
             >
-              Cancel
+              {t("common:actions.cancel")}
             </Button>
             <Button type="submit" disabled={createRole.isPending}>
               {createRole.isPending ? (
                 <>
                   <Loader2 className="size-4 animate-spin" />
-                  Duplicating…
+                  {t("users:rolesList.duplicateDialog.duplicating")}
                 </>
               ) : (
-                "Duplicate role"
+                t("users:rolesList.duplicateDialog.duplicate")
               )}
             </Button>
           </DialogFooter>
@@ -304,6 +335,7 @@ function DuplicateRoleDialog({
 }
 
 export function RolesListPage() {
+  const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const { can } = useAccess()
   const [createOpen, setCreateOpen] = React.useState(false)
@@ -345,14 +377,14 @@ export function RolesListPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Roles"
-        description="Roles are permission bundles. Authorization is resolved from a user's roles on every request — nothing is hardcoded in the client."
-        crumbs={[{ label: "Roles" }]}
+        title={t("users:rolesList.title")}
+        description={t("users:rolesList.description")}
+        crumbs={[{ label: t("users:rolesList.title") }]}
         actions={
           <Can permission="roles.manage_roles">
             <Button onClick={() => setCreateOpen(true)}>
               <Plus className="size-4" />
-              New role
+              {t("users:rolesList.newRole")}
             </Button>
           </Can>
         }
@@ -363,17 +395,17 @@ export function RolesListPage() {
           <SearchInput
             value={search}
             onChange={(value) => updateParams({ search: value || undefined })}
-            placeholder="Code, name or description…"
-            label="Search roles"
+            placeholder={t("users:rolesList.searchPlaceholder")}
+            label={t("users:rolesList.searchLabel")}
           />
           <FilterSelect
-            label="Filter by status"
-            placeholder="Status"
+            label={t("users:rolesList.filterStatusA11y")}
+            placeholder={t("common:labels.status")}
             value={status ?? undefined}
             onChange={(value) => updateParams({ is_active: value })}
             options={[
-              { value: "true", label: "Active" },
-              { value: "false", label: "Inactive" },
+              { value: "true", label: t("common:labels.active") },
+              { value: "false", label: t("common:labels.inactive") },
             ]}
           />
         </Toolbar>
@@ -385,19 +417,21 @@ export function RolesListPage() {
         ) : rows.length === 0 ? (
           <EmptyState
             icon={ShieldCheck}
-            title="No roles found"
-            description="Create a role to start bundling permissions."
+            title={t("users:rolesList.emptyTitle")}
+            description={t("users:rolesList.emptyDescription")}
           />
         ) : (
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Role</TableHead>
-                <TableHead>Permissions</TableHead>
-                <TableHead>Assigned</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Created</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead>{t("users:rolesList.column.role")}</TableHead>
+                <TableHead>{t("users:rolesList.column.permissions")}</TableHead>
+                <TableHead>{t("users:rolesList.column.assigned")}</TableHead>
+                <TableHead>{t("users:rolesList.column.status")}</TableHead>
+                <TableHead>{t("users:rolesList.column.created")}</TableHead>
+                <TableHead className="text-right">
+                  {t("users:rolesList.column.actions")}
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -413,7 +447,9 @@ export function RolesListPage() {
                     <div className="flex items-center gap-1.5">
                       <code className="text-xs text-muted-foreground">{role.code}</code>
                       {role.is_system ? (
-                        <Badge variant="outline">System</Badge>
+                        <Badge variant="outline">
+                          {t("users:rolesList.system")}
+                        </Badge>
                       ) : null}
                     </div>
                   </TableCell>
@@ -425,7 +461,9 @@ export function RolesListPage() {
                   </TableCell>
                   <TableCell>
                     <Badge variant={role.is_active ? "success" : "neutral"}>
-                      {role.is_active ? "Active" : "Inactive"}
+                      {role.is_active
+                        ? t("common:labels.active")
+                        : t("common:labels.inactive")}
                     </Badge>
                   </TableCell>
                   <TableCell className="text-sm text-muted-foreground">
@@ -446,14 +484,21 @@ export function RolesListPage() {
                                   active: !role.is_active,
                                 })
                                 toast.success(
-                                  `Role ${role.code} ${role.is_active ? "deactivated" : "activated"}.`,
+                                  t(
+                                    role.is_active
+                                      ? "users:rolesList.deactivateToast"
+                                      : "users:rolesList.activateToast",
+                                    { code: role.code },
+                                  ),
                                 )
                               } catch (error) {
                                 toast.error(normalizeError(error).detail)
                               }
                             }}
                           >
-                            {role.is_active ? "Deactivate" : "Activate"}
+                            {role.is_active
+                              ? t("users:rolesList.deactivate")
+                              : t("users:rolesList.activate")}
                           </Button>
                           {!role.is_system ? (
                             <Button
@@ -462,7 +507,7 @@ export function RolesListPage() {
                               onClick={() => setDuplicating(role)}
                             >
                               <Copy className="size-4" />
-                              Duplicate
+                              {t("users:rolesList.duplicate")}
                             </Button>
                           ) : null}
                           <Button
@@ -471,12 +516,14 @@ export function RolesListPage() {
                             onClick={() => setDeleting(role)}
                           >
                             <Trash2 className="size-4" />
-                            Delete
+                            {t("users:rolesList.delete")}
                           </Button>
                         </>
                       ) : (
                         <Button variant="ghost" size="sm" asChild>
-                          <Link to={`/admin/roles/${role.id}`}>View</Link>
+                          <Link to={`/admin/roles/${role.id}`}>
+                            {t("users:rolesList.view")}
+                          </Link>
                         </Button>
                       )}
                     </div>
@@ -515,26 +562,22 @@ export function RolesListPage() {
         <ConfirmDialog
           open
           onOpenChange={(next) => !next && setDeleting(null)}
-          title={`Delete role ${deleting.code}?`}
+          title={t("users:rolesList.deleteTitle", { code: deleting.code })}
           destructive
-          confirmLabel="Delete role"
+          confirmLabel={t("users:rolesList.deleteConfirm")}
           pending={deleteRole.isPending}
           description={
             <>
-              <p>
-                The role and its permission grants are removed permanently. This
-                cannot be undone.
-              </p>
-              <p>
-                The backend refuses to delete a role that is still assigned to users
-                or referenced elsewhere — revoke those assignments first.
-              </p>
+              <p>{t("users:rolesList.deleteBody1")}</p>
+              <p>{t("users:rolesList.deleteBody2")}</p>
             </>
           }
           onConfirm={async () => {
             try {
               await deleteRole.mutateAsync(deleting.id)
-              toast.success(`Role ${deleting.code} deleted.`)
+              toast.success(
+                t("users:rolesList.deletedToast", { code: deleting.code }),
+              )
               setDeleting(null)
             } catch (error) {
               toast.error(normalizeError(error).detail)
